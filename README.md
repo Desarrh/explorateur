@@ -104,7 +104,8 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
 - **Undo** (<kbd>Ctrl</kbd>+<kbd>Z</kbd>, last 100 steps) for copy, move, rename and batch rename, new folder or file,
   recycle bin, zip, unzip, conversions
 - Background queue with progress and cancel; zip / unzip (safe paths only, size checked against free space)
-- Files dropped from another app are always copied, never moved
+- Files dropped from another app follow Windows' rule: moved on the same drive, copied to another drive;
+  hold <kbd>Shift</kbd> to move, <kbd>Ctrl</kbd> to copy
 - Full native Windows context menu (7-Zip, Git, "Send to"…) with <kbd>Shift</kbd>+right-click
 - Open with, properties, terminal here, VS Code, **"Open Claude Code here"** (opens a new session in the Claude desktop app)
 
@@ -118,6 +119,23 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
   before it) and redo it. Recorded only in a git repo, while the Dev view is open. Uses git snapshots through a
   temporary index: your index, branch and history are never touched, but `.git/objects` gets unreferenced objects
   (up to 5,000 files / 256 MB for the first snapshot; `git gc` removes them). Files over 64 MB are not restored.
+
+**Folder sync between PCs** (`⋯` menu → *Synchro de dossiers entre PC*)
+- Keeps any folder in sync between your PCs, a teammate's PC and an always-on NAS, end-to-end encrypted, through
+  direct connections or relays when the routers are in the way. Driven by [Syncthing](https://syncthing.net), which
+  the app downloads once from its official GitHub releases (SHA-256 checked) and runs hidden, starts with Windows,
+  restarts after a crash and updates itself: there is nothing to relaunch by hand.
+- Right-click a folder → *Synchroniser ce dossier*. Invite anyone with a code valid for 24 hours; you then accept
+  or refuse their request, and can remove a device's access at any time. Add a NAS by its Syncthing device ID.
+- **Previous versions are kept for a year** (staggered: every 30 s for the first hour, hourly for a day, daily for
+  a month, weekly after that). **Rewind a folder**: a slider shows which files would go back to how they were at
+  a given time, then restores them (the current version is kept too).
+- **Conflicts are never overwritten**: both versions are kept and shown side by side; keep one (the other goes
+  to the recycle bin) or both.
+- Status badges on every synced file (up to date, syncing, conflict, excluded), the PC that last changed it in the
+  preview pane, right-click → *Ne pas synchroniser* for a sub-folder.
+- Without Syncthing (not installed, stopped, crashed) the explorer works as usual. Usage reporting and crash
+  reports are turned off. Details: [docs/SYNCHRO-FAISABILITE.md](docs/SYNCHRO-FAISABILITE.md) (French).
 
 **Windows integration**
 - Can become the default file explorer (`⋯` menu): <kbd>Win</kbd>+<kbd>E</kbd> and folders opened from the desktop
@@ -166,6 +184,8 @@ Shared code (theme, icons, widgets, image decoders, settings, single instance, s
 | `src/git.rs` | Git status, diff, commit, push, pass snapshots |
 | `src/places.rs` | Sidebar: custom quick access, pinned groups, color labels |
 | `src/sysicons.rs` | Windows icons (background loading, per-type cache) |
+| `src/synchro.rs` | Folder sync: Syncthing download, start, local REST API, invites, versions, conflicts |
+| `src/synchro_ui.rs` | Folder sync interface (sidebar, menus, windows, badges) |
 | `src/winx.rs` | Windows clipboard, drag out, shell menu, default explorer |
 | `src/fsx.rs` | Directory reading, file types, the one list of noisy folders |
 | `src/viewer.rs` | Lecteur universel link (open, quick look, `--formats`, `--convert`) |
@@ -180,6 +200,8 @@ Shared code (theme, icons, widgets, image decoders, settings, single instance, s
   20,000 lines.
 - No built-in video playback (the preview shows a frame; click to play in your player or in Lecteur universel).
 - The desktop and taskbar stay Windows Explorer's.
+- Folder sync keeps a full copy on every PC (no files on demand) and does not cover phones. The first time,
+  Windows asks to allow `syncthing.exe` on the network.
 
 ## License
 

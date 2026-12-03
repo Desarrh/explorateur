@@ -978,7 +978,15 @@ fn explorateur_par_defaut_registre() {
     assert_eq!(reg(r"Drive\shell\explorateur\command").as_deref(), Some(format!("\"{exe}\" %1").as_str()), "disque : %1 sans guillemets");
     assert_eq!(reg(r"Directory\shell\explorateur\command").as_deref(), Some(format!("\"{exe}\" \"%1\"").as_str()));
     assert_eq!(reg(r"Directory\shell").as_deref(), Some("explorateur"));
+    assert_eq!(reg(r"Directory\shell\open\command").as_deref(), Some(format!("\"{exe}\" \"%1\"").as_str()), "verbe open explicite");
+    assert_eq!(reg(r"Drive\shell\explore\command").as_deref(), Some(format!("\"{exe}\" %1").as_str()));
+    // Un verbe « open » déjà défini par une autre appli n'est pas touché.
+    set(r"Drive\shell\open\command", "autre.exe");
+    enable_at(base, exe).unwrap();
+    assert_eq!(reg(r"Drive\shell\open\command").as_deref(), Some("autre.exe"));
     disable_at(base);
+    assert!(reg(r"Directory\shell\open\command").is_none(), "nos verbes retirés");
+    assert_eq!(reg(r"Drive\shell\open\command").as_deref(), Some("autre.exe"), "celui d'un autre gardé");
     assert!(!is_enabled_at(base));
     assert_eq!(reg(r"Directory\shell").as_deref(), Some("autre-explorateur"), "ancienne valeur remise");
     assert_eq!(reg(r"Drive\shell").as_deref(), Some(""), "sans valeur d'avant : retirée");
@@ -1193,4 +1201,246 @@ fn capture_places() {
         );
     }
     let _ = std::fs::remove_dir_all(&d);
+}
+
+// ---------- Synchro (Syncthing piloté) ----------
+
+#[test]
+fn synchro_invitation_aller_retour() {
+    use crate::synchro::{Invite, now};
+    let i = Invite { d: "AAAAAAA-BBBBBBB".into(), n: "PC de Cesar".into(), f: "abcde-fghij".into(), l: "Données é".into(), e: now() + 3600 };
+    let code = i.encode();
+    assert!(code.starts_with("EXPLO1-"));
+    assert_eq!(Invite::decode(&code).unwrap(), i);
+    // collé au milieu d'un message
+    assert_eq!(Invite::decode(&format!("Salut, voici le code : {code}. À plus")).unwrap(), i);
+    let old = Invite { e: now() - 1, ..i.clone() }.encode();
+    assert!(Invite::decode(&old).unwrap_err().contains("expiré"));
+    assert!(Invite::decode(&code[..code.len() - 6]).is_err(), "code tronqué refusé");
+    assert!(Invite::decode("bonjour").is_err());
+}
+
+#[test]
+fn synchro_config_et_api() {
+    use crate::synchro::{Net, api_from_config, patch_config};
+    let xml = "<configuration>\n<device id=\"X\"><address>dynamic</address></device>\n<gui enabled=\"true\" tls=\"false\">\n<address>127.0.0.1:8384</address>\n<apikey>CLE123</apikey>\n</gui>\n<options><listenAddress>default</listenAddress><globalAnnounceEnabled>true</globalAnnounceEnabled><localAnnounceEnabled>true</localAnnounceEnabled><relaysEnabled>true</relaysEnabled><startBrowser>true</startBrowser><natEnabled>true</natEnabled><urAccepted>0</urAccepted><autoUpgradeIntervalH>12</autoUpgradeIntervalH><crashReportingEnabled>true</crashReportingEnabled></options>\n<defaults><folder><maxConflicts>10</maxConflicts></folder></defaults></configuration>";
+    let internet = patch_config(xml, 41234, Net::Internet);
+    let api = api_from_config(&internet).unwrap();
+    assert_eq!((api.port, api.key.as_str()), (41234, "CLE123"));
+    assert!(internet.contains("<address>dynamic</address>"), "adresse d'appareil intacte");
+    for want in ["<urAccepted>-1<", "<startBrowser>false<", "<crashReportingEnabled>false<", "<maxConflicts>-1<", "<listenAddress>default<", "<relaysEnabled>true<"] {
+        assert!(internet.contains(want), "{want}");
+    }
+    let lo = patch_config(xml, 41234, Net::Loopback(42000));
+    for want in ["tcp://127.0.0.1:42000", "<relaysEnabled>false<", "<globalAnnounceEnabled>false<", "<localAnnounceEnabled>false<", "<natEnabled>false<", "<autoUpgradeIntervalH>0<"] {
+        assert!(lo.contains(want), "{want}");
+    }
+}
+
+#[test]
+fn synchro_http_et_motifs() {
+    use crate::synchro::{enc, ignore_pattern, parse_response};
+    let (code, body) = parse_response(b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"a\":1}").unwrap();
+    assert_eq!((code, body), (200, &b"{\"a\":1}"[..]));
+    assert_eq!(parse_response(b"HTTP/1.1 403 Forbidden\r\n\r\n").unwrap().0, 403);
+    assert!(parse_response(b"HTTP/1.0 200").is_err());
+    assert_eq!(enc("a b/é&c"), "a%20b%2F%C3%A9%26c");
+    assert_eq!(ignore_pattern("bases/gros*.db"), "/bases/gros\\*.db");
+    assert_eq!(ignore_pattern("/tmp/"), "/tmp");
+}
+
+#[test]
+fn synchro_release_github() {
+    let json = br#"{"tag_name":"v2.1.7","assets":[
+        {"name":"syncthing-linux-amd64-v2.1.7.tar.gz","browser_download_url":"https://github.com/syncthing/syncthing/releases/download/v2.1.7/l.tgz","digest":"sha256:00"},
+        {"name":"syncthing-windows-amd64-v2.1.7.zip","browser_download_url":"https://github.com/syncthing/syncthing/releases/download/v2.1.7/syncthing-windows-amd64-v2.1.7.zip","digest":"sha256:3CE7DA770F546A8D02B65B2E7EE31F2A3B8B7C3F990EDE045590CCA4172ECFE1"}]}"#;
+    let (tag, url, sha) = crate::synchro::parse_release(json).unwrap();
+    assert_eq!(tag, "v2.1.7");
+    assert!(url.ends_with("windows-amd64-v2.1.7.zip"));
+    assert_eq!(sha, "3ce7da770f546a8d02b65b2e7ee31f2a3b8b7c3f990ede045590cca4172ecfe1");
+    let evil = String::from_utf8_lossy(json).replace("https://github.com/syncthing/syncthing/releases/download/v2.1.7/syncthing-windows", "https://exemple.com/syncthing-windows");
+    assert!(crate::synchro::parse_release(evil.as_bytes()).is_err(), "adresse hors GitHub refusée");
+    let nosha = String::from_utf8_lossy(json).replace("sha256:3CE7", "md5:3CE7");
+    assert!(crate::synchro::parse_release(nosha.as_bytes()).is_err(), "sans SHA-256 : refusé");
+}
+
+#[test]
+fn synchro_conflits() {
+    use crate::synchro::{Resolve, parse_conflict, resolve};
+    let c = parse_conflict(Path::new(r"C:\S\base.sync-conflict-20261203-141520-JISE2LH.sqlite")).unwrap();
+    assert_eq!(c.original, Path::new(r"C:\S\base.sqlite"));
+    assert_eq!((c.device.as_str(), c.when.as_str()), ("JISE2LH", "2026-12-03 14:15"));
+    let c2 = parse_conflict(Path::new(r"C:\S\Makefile.sync-conflict-20261203-141520-ABCDEFG")).unwrap();
+    assert_eq!(c2.original, Path::new(r"C:\S\Makefile"));
+    assert!(parse_conflict(Path::new(r"C:\S\notes.txt")).is_none());
+    assert!(parse_conflict(Path::new(r"C:\S\a.sync-conflict-2026xx03-141520-X.txt")).is_none());
+    // « Garder les deux » : rien n'est perdu, la copie prend le nom de l'appareil.
+    let d = tmpdir("sync-conflit");
+    std::fs::write(d.join("a.txt"), "moi").unwrap();
+    std::fs::write(d.join("a.sync-conflict-20261203-141520-ABCDEFG.txt"), "lui").unwrap();
+    let list = crate::synchro::conflict_infos(&d);
+    assert_eq!(list.len(), 1);
+    assert_eq!((list[0].mine.text.as_deref(), list[0].theirs.text.as_deref()), (Some("moi"), Some("lui")));
+    resolve(&list[0].c, Resolve::KeepBoth, "PC: Bob").unwrap();
+    assert_eq!(std::fs::read_to_string(d.join("a (de PC Bob).txt")).unwrap(), "lui");
+    assert_eq!(std::fs::read_to_string(d.join("a.txt")).unwrap(), "moi");
+    assert!(crate::synchro::find_conflicts(&d).is_empty());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn synchro_remonter_le_temps() {
+    use crate::synchro::{Version, Versions, plan_restore, ts};
+    let v = |vt: &str, mt: &str| Version { version_time: vt.into(), mod_time: mt.into(), size: 1 };
+    let mut vs = Versions::new();
+    // modifié à 10 h puis 12 h (remplacé à 12 h, puis à 14 h)
+    vs.insert("a.db".into(), vec![v("2026-12-03T12:00:00Z", "2026-12-03T10:00:00Z"), v("2026-12-03T14:00:00Z", "2026-12-03T12:00:00Z")]);
+    // créé à 13 h puis remplacé à 15 h : n'existait pas à 11 h
+    vs.insert("nouveau.txt".into(), vec![v("2026-12-03T15:00:00Z", "2026-12-03T13:00:00Z")]);
+    let at = |h: &str| ts(&format!("2026-12-03T{h}:00:00Z")).unwrap();
+    let p = plan_restore(&vs, at("11"));
+    assert_eq!(p.len(), 1);
+    assert_eq!((p[0].0.as_str(), p[0].1.mod_time.as_str()), ("a.db", "2026-12-03T10:00:00Z"));
+    let p = plan_restore(&vs, at("13"));
+    assert_eq!(p.iter().map(|x| (x.0.as_str(), x.1.mod_time.as_str())).collect::<Vec<_>>(), vec![("a.db", "2026-12-03T12:00:00Z"), ("nouveau.txt", "2026-12-03T13:00:00Z")]);
+    assert!(plan_restore(&vs, at("16")).is_empty(), "rien n'a changé depuis");
+}
+
+#[test]
+fn synchro_dossier_d_un_chemin() {
+    use crate::synchro::{Folder, Snapshot};
+    let s = Snapshot { folders: vec![Folder { id: "f".into(), path: PathBuf::from(r"C:\Projets\Optiskan-donnees"), ..Default::default() }], ..Default::default() };
+    assert_eq!(s.folder_of(Path::new(r"c:\projets\optiskan-donnees\Bases\A.db")).map(|(f, r)| (f.id.as_str(), r)), Some(("f", "bases/a.db".to_string())));
+    assert_eq!(s.folder_of(Path::new(r"C:\Projets\Optiskan-donnees")).map(|(_, r)| r), Some(String::new()));
+    assert!(s.folder_of(Path::new(r"C:\Projets\Optiskan-donnees2\x")).is_none(), "préfixe sans séparateur");
+}
+
+#[test]
+fn synchro_demarrage_avec_windows() {
+    use crate::synchro::{autostart_at, set_autostart_at};
+    let key = r"Software\ExplorateurTest\Run";
+    let _ = std::process::Command::new("reg").args(["delete", r"HKCU\Software\ExplorateurTest\Run", "/f"]).output();
+    assert!(set_autostart_at(key, r"C:\Apps\Explorateur.exe", true));
+    assert_eq!(autostart_at(key).as_deref(), Some(r#""C:\Apps\Explorateur.exe" --synchro"#));
+    set_autostart_at(key, "", false);
+    assert!(autostart_at(key).is_none());
+    let _ = std::process::Command::new("reg").args(["delete", r"HKCU\Software\ExplorateurTest\Run", "/f"]).output();
+}
+
+/// Bout en bout avec le vrai Syncthing, en boucle locale seulement (127.0.0.1, sans découverte,
+/// relais ni mise à jour : aucun port ouvert vers l'extérieur). Exe pris dans `SYNCTHING_EXE`.
+/// `SYNCTHING_EXE=… cargo test --release synchro_bout_en_bout -- --ignored`
+#[test]
+#[ignore]
+fn synchro_bout_en_bout() {
+    use crate::synchro::*;
+    use std::time::{Duration, Instant};
+    let src = PathBuf::from(std::env::var("SYNCTHING_EXE").expect("SYNCTHING_EXE"));
+    let root = tmpdir("sync-e2e");
+    let (da, db) = (root.join("a"), root.join("b"));
+    let (pa, pb) = (free_port(), free_port());
+    for d in [&da, &db] {
+        std::fs::create_dir_all(d).unwrap();
+        std::fs::copy(&src, exe_in(d)).unwrap();
+    }
+    let a = ensure_running(&da, Net::Loopback(pa)).unwrap();
+    let b = ensure_running(&db, Net::Loopback(pb)).unwrap();
+    let wait = |what: &str, secs: u64, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < Duration::from_secs(secs), "délai dépassé : {what}");
+            std::thread::sleep(Duration::from_millis(300));
+        }
+    };
+    let ida = snapshot(&a).unwrap().my_id;
+    let idb = snapshot(&b).unwrap().my_id;
+    // A partage un dossier et invite ; B rejoint avec le code.
+    let fa = root.join("dossier-a");
+    std::fs::create_dir_all(&fa).unwrap();
+    std::fs::write(fa.join("base.db"), b"v1").unwrap();
+    let fid = add_folder(&a, &fa).unwrap();
+    let inv = Invite::decode(&Invite { d: ida.clone(), n: "A".into(), f: fid.clone(), l: "Données".into(), e: now() + 600 }.encode()).unwrap();
+    let fb = root.join("dossier-b");
+    join(&b, &inv, &fb, &[format!("tcp://127.0.0.1:{pa}")]).unwrap();
+    // A voit la demande de B et l'accepte.
+    wait("demande de B", 60, &|| snapshot(&a).map(|s| s.pending.iter().any(|p| p.id == idb)).unwrap_or(false));
+    share(&a, &fid, &idb, "B").unwrap();
+    wait("fichier arrivé chez B", 90, &|| std::fs::read(fb.join("base.db")).ok().as_deref() == Some(b"v1"));
+    // B modifie : A reçoit la nouvelle version et garde l'ancienne.
+    std::fs::write(fb.join("base.db"), b"v2 plus longue").unwrap();
+    let _ = b.call("POST", &format!("/rest/db/scan?folder={}", enc(&fid)), None, Duration::from_secs(10));
+    wait("v2 arrivée chez A", 90, &|| std::fs::read(fa.join("base.db")).ok().as_deref() == Some(b"v2 plus longue"));
+    wait("version gardée chez A", 30, &|| versions(&a, &fid).map(|v| v.contains_key("base.db")).unwrap_or(false));
+    let vs = versions(&a, &fid).unwrap();
+    let plan = plan_restore(&vs, now());
+    assert!(plan.is_empty(), "rien à remettre pour l'instant présent");
+    // Restaurer la version d'avant chez A (Syncthing nomme les versions à la seconde : on attend
+    // que la version actuelle, archivée pendant la restauration, ne prenne pas le même nom).
+    std::thread::sleep(Duration::from_secs(2));
+    let errs = restore(&a, &fid, &[("base.db".into(), vs["base.db"][0].clone())]).unwrap();
+    assert!(errs.is_empty(), "{errs:?}");
+    wait("v1 restaurée chez A", 30, &|| std::fs::read(fa.join("base.db")).ok().as_deref() == Some(b"v1"));
+    // « Ne pas synchroniser » et retrait d'accès.
+    set_ignored(&a, &fid, "tmp", true).unwrap();
+    assert!(snapshot(&a).unwrap().folders[0].ignores.contains(&"/tmp".to_string()));
+    revoke(&a, &fid, &idb).unwrap();
+    assert!(snapshot(&a).unwrap().devices.is_empty(), "B oublié");
+    shutdown(&a);
+    shutdown(&b);
+    wait("Syncthing arrêtés", 20, &|| !a.is_up() && !b.is_up());
+    std::thread::sleep(Duration::from_secs(3));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Capture sans fenêtre de la synchro : barre latérale, pastilles, aperçu et fenêtre des conflits.
+/// `CAPTURE_DIR=<dossier> cargo test --release capture_synchro -- --ignored`
+#[test]
+#[ignore]
+fn capture_synchro() {
+    use crate::synchro::{Device, Folder, Snapshot};
+    let outdir = PathBuf::from(std::env::var("CAPTURE_DIR").unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()));
+    let d = tmpdir("capture-synchro").join("Optiskan-donnees");
+    std::fs::create_dir_all(d.join("bases")).unwrap();
+    for f in ["audit-mairie.sqlite", "audit-region.sqlite", "notes.txt"] {
+        std::fs::write(d.join(f), "ligne 1\nligne 2 de ce PC\n").unwrap();
+    }
+    std::fs::write(d.join("notes.sync-conflict-20261203-141520-BOBBBBB.txt"), "ligne 1\nligne 2 du PC de Bob\n").unwrap();
+    for (win, name) in [(false, "synchro-barre"), (true, "synchro-conflits")] {
+        let s = crate::app::Settings { tabs: vec![d.clone()], sync: true, global_index: false, auto_update: false, folder_sizes: false, ..Default::default() };
+        let d2 = d.clone();
+        capture_png(
+            &outdir.join(format!("{name}.png")),
+            s,
+            1300,
+            800,
+            move |app, n| {
+                if n == 0 {
+                    let busy = ["audit-region.sqlite".to_string()].into_iter().collect();
+                    app.sync.snap = Some(Snapshot {
+                        my_id: "AAAAAAA".into(),
+                        my_name: "PC-Cesar".into(),
+                        devices: vec![Device { id: "BOBBBBB-X".into(), name: "PC-Bob".into(), connected: true }],
+                        folders: vec![Folder {
+                            id: "f".into(),
+                            label: "Optiskan-donnees".into(),
+                            path: d2.clone(),
+                            devices: vec!["BOBBBBB-X".into()],
+                            state: "syncing".into(),
+                            need_files: 1,
+                            need_bytes: 48_000_000,
+                            busy,
+                            ignores: vec!["/bases".into()],
+                            ..Default::default()
+                        }],
+                        pending: vec![],
+                    });
+                    app.sync.conflicts.insert("f".into(), crate::synchro::conflict_infos(&d2));
+                    if win {
+                        app.sync.win = Some(crate::synchro_ui::SyncWin::Conflicts { folder: "f".into() });
+                    }
+                }
+            },
+            |_| true,
+        );
+    }
 }

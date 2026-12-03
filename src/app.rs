@@ -67,6 +67,10 @@ pub struct Settings {
     /// Vérifier les mises à jour sur GitHub (au plus une fois par jour).
     pub auto_update: bool,
     pub last_update_check: i64,
+    /// Synchro de dossiers active (Syncthing piloté, relancé à chaque ouverture de session).
+    pub sync: bool,
+    /// Invitations ouvertes (pour accepter qui les utilise).
+    pub sync_invites: Vec<crate::synchro::OpenInvite>,
 
 }
 
@@ -99,6 +103,8 @@ impl Default for Settings {
             global_index: true,
             auto_update: true,
             last_update_check: 0,
+            sync: false,
+            sync_invites: vec![],
 
         }
     }
@@ -339,6 +345,7 @@ pub enum Action {
     Back,
     Forward,
     ShowInFolder(PathBuf),
+    Sync(crate::synchro_ui::SyncAct),
     /// Corbeille pour des chemins précis (carte de l'espace).
     TrashPaths(Vec<PathBuf>),
     SelectAll,
@@ -524,6 +531,8 @@ pub struct App {
     pub bring_front: bool,
     /// Cette app est-elle l'explorateur par défaut (Win+E, dossiers) ?
     pub is_default: bool,
+    /// Synchro de dossiers (Syncthing piloté).
+    pub sync: crate::synchro_ui::SyncState,
 }
 
 /// Nom de l'app pour le socle (dossiers %APPDATA% / %LOCALAPPDATA%, tube, mutex).
@@ -653,6 +662,7 @@ impl App {
             is_default: winx::default_explorer::is_enabled(),
             #[cfg(not(windows))]
             is_default: false,
+            sync: Default::default(),
             watch_ok: watcher.is_some(),
             s,
             pal,
@@ -723,6 +733,7 @@ impl App {
             app.start_recents();
         }
         app.refresh_drives();
+        app.sync_boot();
         // Explorateur par défaut actif mais exe déplacé : on réinscrit le bon chemin (hors du fil
         // de l'interface : registre + sonde de conteneur).
         #[cfg(windows)]
@@ -1658,6 +1669,7 @@ impl App {
         self.tick_settings();
         self.tick_bursts();
         self.tick_recents();
+        self.tick_sync();
         self.sync_watches();
         while let Ok(d) = self.drives_rx.try_recv() {
             self.drives = d;
@@ -1724,14 +1736,21 @@ impl App {
                 _ => {}
             }
         }
-        // Dropped files from other apps → copy here
+        // Fichiers déposés depuis une autre appli : comme Windows, Maj = déplacer, Ctrl = copier, sinon
+        // déplacer sur le même disque et copier ailleurs (issue #1).
         let dropped: Vec<PathBuf> =
             self.ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         // (on ignore ce qui vient du dossier courant : c'est un glisser-sortir revenu dans la fenêtre)
         let dst = self.tab().path.clone();
         let dropped: Vec<PathBuf> = dropped.into_iter().filter(|p| p.parent() != Some(dst.as_path())).collect();
         if !dropped.is_empty() {
-            self.ops.submit(Op::Copy { srcs: dropped, dst });
+            let drive = |p: &Path| p.components().next().map(|c| c.as_os_str().to_string_lossy().to_lowercase());
+            let same = dropped.iter().all(|p| drive(p) == drive(&dst));
+            if winx::key_down(0x10) || (same && !winx::key_down(0x11)) {
+                self.ops.submit(Op::Move { srcs: dropped, dst });
+            } else {
+                self.ops.submit(Op::Copy { srcs: dropped, dst });
+            }
         }
         // Glisser hors de la fenêtre : on passe la main au glisser-déposer de Windows.
         if let Some(payload) = egui::DragAndDrop::payload::<DragPaths>(&self.ctx) {
@@ -2307,6 +2326,7 @@ impl App {
                     self.reset_tab_view();
                 }
             }
+            Action::Sync(a) => self.sync_apply(a),
             Action::ShowInFolder(p) => {
                 if let Some(parent) = p.parent() {
                     let parent = parent.to_path_buf();

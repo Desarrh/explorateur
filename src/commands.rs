@@ -57,6 +57,9 @@ impl App {
             c("claude", "Ouvrir Claude Code ici", "Outils", "", Icon::Command),
             c("explorer-windows", "Ouvrir dans l’Explorateur Windows", "Outils", "", Icon::Folder),
             c("epingler", "Épingler / retirer ce dossier", "Outils", "", Icon::Pin),
+            c("synchro", if self.s.sync { "Couper la synchro de dossiers" } else { "Activer la synchro de dossiers entre PC" }, "Synchro", "", Icon::Refresh),
+            c("synchro-dossier", "Synchroniser ce dossier", "Synchro", "", Icon::Refresh).enabled(self.s.sync),
+            c("synchro-rejoindre", "Rejoindre un dossier avec une invitation", "Synchro", "", Icon::Download).enabled(self.s.sync),
             c("maj", "Vérifier les mises à jour", "Outils", "", Icon::Download),
             c("aide", "Raccourcis clavier", "Outils", "F1", Icon::Keyboard),
             c("palette", "Palette de commandes", "Outils", "Ctrl+K", Icon::Command),
@@ -157,6 +160,12 @@ impl App {
             "epingler" => {
                 if self.is_pinned(&cur) { Action::Unpin(cur) } else { Action::Pin(cur) }
             }
+            "synchro" => {
+                self.set_sync(!self.s.sync);
+                return;
+            }
+            "synchro-dossier" => Action::Sync(crate::synchro_ui::SyncAct::AddFolder(cur)),
+            "synchro-rejoindre" => Action::Sync(crate::synchro_ui::SyncAct::Join),
             "maj" => Action::CheckUpdate,
             "aide" => {
                 self.show_help = true;

@@ -1,7 +1,7 @@
 # Explorateur — stack technique (document de référence)
 
 Doc de référence du projet. La présentation publique (en anglais, avec les performances) est dans [README.md](README.md).
-Tout ce qui suit est relevé dans le code de `main` (version 0.3.2). Rapports de relecture (EGM) dans `egm/`,
+Tout ce qui suit est relevé dans le code de `main` (version 0.3.3). Rapports de relecture (EGM) dans `egm/`,
 hors dépôt.
 
 ## 1. But et direction
@@ -20,7 +20,8 @@ hors dépôt.
   - comportement Windows natif là où ça compte (presse-papiers, glisser-déposer, menu clic droit, miniatures).
 
 - **Hors périmètre** : le Bureau et la barre des tâches, les disques réseau comme cible principale (ils
-  marchent, sans index ni vérifications), macOS et Linux, la synchronisation cloud.
+  marchent, sans index ni vérifications), macOS et Linux, le stockage en ligne (la **synchro de dossiers entre
+  PC** passe par Syncthing piloté, voir § 6, pas par un cloud).
 - **Vocabulaire** : vue **Bureau** (navigation de tous les jours) et vue **Dev** (git, diff, commit, activité
   en direct, passes) se choisissent en haut à droite ; « **recherche globale** » = le réglage `global_index`
   (index de tous les noms de fichiers, actif par défaut, qui donne aussi l'onglet « Récents ») ; « **Pause** »
@@ -41,6 +42,7 @@ hors dépôt.
 | Divers | `crossbeam-channel` 0.5.17, `serde`/`serde_json` 1, `chrono` 0.4.45, `dirs` 7.0.0, `regex` 1.13.2, `bytemuck` 1 |
 | API Windows | `windows-sys` 0.61.2 (FindFirstFileExW, GetDiskFreeSpaceExW, presse-papiers CF_HDROP, registre, ShellExecuteExW « properties », GetAsyncKeyState) et `windows` 0.62, comme le socle (IShellItemImageFactory pour les miniatures, IContextMenu/2/3 + SetWindowSubclass pour le menu natif, GDI) |
 | Build | `build.rs` + `winresource` 0.1.34 : icône `assets/icon.ico` et nom « Explorateur » intégrés à l'exe |
+| Synchro (optionnelle) | **Syncthing** (open source, MPL 2.0) piloté par son API REST locale : `syncthing.exe` téléchargé à la demande depuis `github.com/syncthing/` (empreinte SHA-256 du champ `digest`, `sha2` 0.10.9), lancé sans fenêtre, mis à jour par lui-même. Choix et mesures : [docs/SYNCHRO-FAISABILITE.md](docs/SYNCHRO-FAISABILITE.md) |
 | Outils externes (optionnels) | `git` (vue Dev ; la commande `git` plutôt que `gix` : même comportement que le git de l'utilisateur, hooks et configuration compris), `curl.exe` (mises à jour, fourni avec Windows 10/11), Windows Terminal / PowerShell, VS Code (`code`), app Claude (lien `claude://code/new?folder=`), [lecteur universel](https://github.com/Desarrh/lecteur-universel) |
 
 **Build release** : `cargo build --release` → `target\release\explorateur.exe`.
@@ -68,6 +70,8 @@ Profil release : `lto = "thin"`, `codegen-units = 4`, `strip = true`. En dev, d�
 | `src/places.rs` | Barre latérale : accès rapide personnalisable, groupes d'épingles repliables, couleurs de fichiers et dossiers (et leur suivi lors des renommages / déplacements) |
 | `src/sysicons.rs` | Icônes Windows (réglage « Icônes des fichiers ») : lues par le Shell sur un thread, cache par extension (par fichier pour `.exe` `.lnk` `.ico` `.url` `.msc`) |
 | `src/winx.rs` | Presse-papiers de fichiers, glisser vers l'extérieur (`SHDoDragDrop`), menu Windows natif, explorateur par défaut (registre HKCU), Claude Code, ouvrir avec, terminal |
+| `src/synchro.rs` | Synchro de dossiers : installation de Syncthing, config, démarrage, client HTTP/1.0 de l'API locale, invitations, versions (« remonter le temps »), conflits, clé « Exécuter », fil de suivi (`Hub`) |
+| `src/synchro_ui.rs` | Interface de la synchro : section de la barre latérale, menus, fenêtres, pastilles, auteur dans l'aperçu (`SyncState`, `SyncAct`) |
 | `src/viewer.rs` | Lien avec le lecteur universel (ouvrir, aperçu via `--apercu`, `--formats`, `--convert`) |
 | `src/tests.rs` | Tests unitaires (`cargo test --release`) + 3 benchmarks et 4 captures sans fenêtre, ignorés par défaut (`bench_affichage` : 10 000 fichiers) |
 
@@ -89,6 +93,7 @@ Windows (si le réglage est actif) ; 1 thread par chargement de dossier ; 2–4
 miniatures ; 1 file d'opérations ; 1 git (+ 1 thread par push) ; 1 pool rayon (4–16) pour les tailles ; 1 index ;
 pool `ignore` pour la recherche récursive ; watcher `notify` (onglets + dépôt) ; watcher `notify` récursif des
 disques fixes (récents, si la recherche globale est active) ; 1 écoute du tube d'instance (bloquante, 0 % CPU) ;
+1 suivi de la synchro si elle est active (attente longue sur l'API d'événements de Syncthing, 55 s, 0 % CPU) ;
 1 ménage du cache de miniatures au lancement ; threads ponctuels (mise à jour, disques et espace libre toutes
 les 10 s, début d'un fichier texte pour l'aperçu, écriture des réglages, candidats d'autocomplétion de la barre
 d'adresse, lecture de l'onglet « Récents », lecture de l'arbre de la carte de l'espace, réinscription de
@@ -199,9 +204,10 @@ fermeture (`flush`). Contenu : thème, mode, vue, onglets, groupes d'épingles (
 `pinned` est migrée au lancement dans un groupe « Épinglés »), accès rapide personnalisé (`quick_custom`, `None` =
 entrées par défaut), couleurs par chemin en minuscules (`colors`), icônes Windows (`windows_icons`), visites (Ctrl+P), taille de
 fenêtre, historiques d'autocomplétion (adresse, filtre), commandes récentes de Ctrl+K, options
-(`socle::settings`). Autres fichiers : `%APPDATA%\Explorateur\crash.log` (`socle::crash`),
+(`socle::settings`), synchro active (`sync`) et invitations ouvertes (`sync_invites`). Autres fichiers : `%APPDATA%\Explorateur\crash.log` (`socle::crash`),
 `%LOCALAPPDATA%\Explorateur\index.bin`, `%LOCALAPPDATA%\Explorateur\miniatures\` (cache QOI, 500 Mo max,
-ménage au lancement).
+ménage au lancement), `%LOCALAPPDATA%\Explorateur\synchro\` (`syncthing.exe` et sa config `home\` : clé
+d'appareil, base, journal `syncthing.log`).
 
 **Style de code** : commentaires et textes d'UI en français ; modules courts par domaine ; état
 centralisé dans `App` ; actions différées ; pas d'`unwrap` sur les E/S (erreurs → toast rouge dans la barre
@@ -219,9 +225,14 @@ en cours est renommé `.old`, le nouveau le remplace, relance avec `--apres-maj`
 (socle 0.1.6) : `rollback_on_panic()` et `startup()` au début de `main`, `confirm_started()` après la 1re image ;
 si la nouvelle version plante, ou démarre 2 fois sans afficher d'image, l'ancienne est remise et relancée
 (`--retour-maj`) et la version ratée n'est plus proposée. En dev : `scripts\maj.ps1`.
+`Explorateur.exe --synchro` (clé « Exécuter » `Explorateur synchro`, HKCU) : relance Syncthing si la synchro est
+active, sans fenêtre, puis s'arrête ; traité avant `socle::update::startup` (ce n'est pas un démarrage à l'essai).
 
 **Explorateur par défaut** (HKCU seulement, `winx::default_explorer`) : verbe par défaut des classes
-`Directory` et `Drive` + Win+E (`CLSID\{52205fd8-…}\shell\opennewwindow`). Commande `"exe" "%1"` pour un dossier
+`Directory` et `Drive` + Win+E (`CLSID\{52205fd8-…}\shell\opennewwindow`) + verbes explicites `open` et `explore`
+de ces deux classes (appels `ShellExecute` avec verbe, issue #1), seulement s'ils ne sont pas déjà définis par une
+autre appli, marqués d'une valeur `Explorateur` pour ne retirer que les nôtres ; une inscription d'avant la 0.3.3 les
+reçoit au démarrage. `explorer.exe <chemin>` lancé directement par une appli reste à l'Explorateur Windows. Commande `"exe" "%1"` pour un dossier
 et `"exe" %1` pour un disque (avec guillemets, « C:\" » arrivait en « C:" » ; un guillemet final est de toute façon
 retiré à la réception). L'ancienne valeur par défaut est gardée (`AncienDefaut`, `AncienWinE`) et remise à la
 désactivation. Jamais activé depuis `target\` ni depuis un conteneur d'app ; au démarrage, chemin réinscrit si
@@ -301,6 +312,23 @@ les commits. Dépôt public `Desarrh/explorateur`.
 - Explorateur par défaut (Win+E, dossiers), instance unique, thème clair/sombre, réglages persistants.
 - Lecteur universel : ouvrir les médias, « Convertir en » ; « Ouvrir Claude Code ici » dans l'app Claude.
 - Mise à jour automatique depuis GitHub, journal de plantage, icône et nom dans le Gestionnaire des tâches.
+- **Synchro de dossiers entre PC** (« un OneDrive maison », menu ⋯) : Syncthing piloté (`synchro.rs`), toujours en
+  marche (survit à la fermeture, redémarre seul, relancé à l'ouverture de session et par l'explorateur s'il est
+  arrêté, se met à jour seul). Config créée avec statistiques d'usage refusées, rapports de plantage coupés,
+  conflits jamais supprimés (`maxConflicts -1`), API sur 127.0.0.1 à un port libre. Par dossier : versions
+  échelonnées 1 an (`staggered`, `maxAge` 31 536 000 s). Barre latérale « Synchro » (état, reste à transférer, PC
+  connectés, conflits) ; clic droit « Synchroniser ce dossier… » (refusé pour un disque entier, un dossier système
+  ou un dossier qui en contient / est dans un autre) ; sous-menu Synchro : inviter (code `EXPLO1-…` base64url de
+  `{appareil, nom, dossier, libellé, expiration}`, 24 h, copié), appareils et accès (retirer, annuler une
+  invitation, ajouter un appareil par son code : NAS), remonter le temps (curseur logarithmique, plan
+  `plan_restore` : pour chaque fichier, la version remplacée en premier après l'instant choisi si son contenu
+  existait déjà ; les fichiers créés depuis restent), conflits côte à côte (taille, date, 3 Ko de texte ; garder
+  l'une → l'autre à la corbeille, ou les deux → « nom (de PC).ext »), arrêter. Demande d'accès d'un invité :
+  fenêtre « Accepter et partager » seulement tant qu'une invitation est ouverte. « Ne pas synchroniser » /
+  « Synchroniser de nouveau » sur un élément d'un dossier synchronisé (`.stignore`, motif ancré échappé).
+  Pastilles en liste (Check `add`, Refresh `live`, Warning `del`, Block `muted`) et « Par » (dernier PC, date) dans
+  l'aperçu. Fichiers déposés depuis une autre appli : déplacés sur le même disque, copiés ailleurs (Maj :
+  déplacer, Ctrl : copier), comme Windows.
 
 ## 7. Intégrations
 
@@ -342,7 +370,8 @@ ce qui concerne l'explorateur.
   de moins de 2 Mo ; historique des visites 2 000 dossiers (les 500 plus anciens oubliés) ; 700 textures de
   miniatures ; cache des tailles vidé au-delà de 300 000 dossiers ; carte de l'espace : éléments < 0,2 %
   regroupés, 150 enfants au plus par dossier ; icônes Windows par fichier : 1 500 au plus.
-- Comportements : un dépôt de fichiers venant d'une autre app est toujours une copie ; coller après un couper
+- Comportements : un dépôt de fichiers venant d'une autre app suit la règle de Windows (le disque compte, pas
+  ce que l'appli source autorise : winit ne transmet pas l'effet demandé) ; coller après un couper
   vide le presse-papiers ; pas de carte de l'espace pendant un filtre ni dans « Récents » ; « Récents » n'existe
   qu'avec la recherche globale (l'info-bulle de l'option le dit).
 - Menu Windows natif (Maj+clic droit) : couleurs rouge / accent non appliquées (il faudrait le dessiner soi-même).
@@ -365,6 +394,11 @@ ce qui concerne l'explorateur.
   pas d'accès disque pour les builds) ; elle se met à jour au prochain calcul.
 - Mise à jour : l'empreinte SHA-256 prouve que le fichier est arrivé intact, pas qui l'a publié (elle vient de la
   même API GitHub que le fichier). La signature ed25519 des releases reste à faire (socle).
+- Synchro : copie complète sur chaque PC (pas de fichiers à la demande), pas de téléphone ; pastilles en liste
+  seulement (pas en grille) ; un dossier en cours de synchro liste au plus 2 000 fichiers en attente par appareil ;
+  conflits cherchés à la fin de chaque synchro (200 000 entrées au plus) ; la demande d'accès d'un invité n'apparaît
+  que si l'explorateur est ouvert chez celui qui invite ; au 1er lancement réel, Windows demande d'autoriser
+  `syncthing.exe` sur le réseau ; le NAS (Syncthing déjà installé) se règle une fois pour accepter seul les dossiers.
 - Couleurs : liées au chemin. Un renommage ou un déplacement fait par un autre programme les perd (elles restent
   enregistrées sans servir) ; une suppression définitive faite par l'explorateur les retire, la corbeille les garde
   (on peut restaurer).

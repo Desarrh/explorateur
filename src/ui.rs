@@ -51,6 +51,7 @@ impl App {
         }
         self.draw_drag_ghost(ui);
         self.draw_confirm(ui);
+        self.draw_sync_windows(ui);
         self.draw_name_prompt(ui);
         self.draw_palette_and_help(ui);
         self.draw_batch(ui);
@@ -297,6 +298,7 @@ impl App {
                     self.set_default_explorer(def);
                 }
             }
+            self.sync_more_menu(ui);
             ui.separator();
             if ui.button("Nouveau dossier (Ctrl+Maj+N)").clicked() {
                 self.actions.push(Action::NewFolder);
@@ -742,6 +744,12 @@ impl App {
                 let tint = self.color_of(&e.path);
                 let icon_color = tint.unwrap_or(if e.is_dir { p.accent } else { p.muted });
                 self.paint_entry_icon(ui, pos2(rect.left() + 26.0, rect.center().y), 16.0, e, icon_color);
+                // pastille de synchro, en bas à droite de l'icône
+                if let Some((icon, c)) = self.sync_badge(&e.path) {
+                    let at = pos2(rect.left() + 33.0, rect.center().y + 6.0);
+                    ui.painter().circle_filled(at, 6.0, p.surface);
+                    socle::icons::paint(ui.painter(), Rect::from_center_size(at, vec2(10.0, 10.0)), icon, c);
+                }
                 let name = if searching { e.display.clone().unwrap_or_else(|| e.name.clone()) } else { e.name.clone() };
                 let name_color = tint.unwrap_or(if e.hidden { p.muted } else { p.text });
                 if !renaming {
@@ -1058,6 +1066,7 @@ impl App {
                 self.pin_menu(ui, &e.path, acts);
                 self.quick_menu(ui, &e.path, acts);
             }
+            self.sync_menu(ui, &e.path, e.is_dir, acts);
             if ui.button("Afficher dans l’Explorateur Windows").clicked() {
                 acts.push(Action::Reveal(e.path.clone()));
                 ui.close();
@@ -1160,6 +1169,11 @@ impl App {
             ui.label(RichText::new("Modifié").color(p.muted));
             ui.label(fsx::human_time(e.modified));
             ui.end_row();
+            if let Some(a) = self.sync_author(&e.path) {
+                ui.label(RichText::new("Par").color(p.muted));
+                ui.label(a);
+                ui.end_row();
+            }
             if let Some(k) = self.git_kind(&e.path) {
                 ui.label(RichText::new("Git").color(p.muted));
                 ui.label(RichText::new(k.label()).color(p.live));

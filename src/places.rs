@@ -415,6 +415,7 @@ impl App {
                     if ui.add(egui::Button::new(RichText::new("+ Nouveau groupe").size(11.5).color(p.muted)).frame(false)).clicked() {
                         acts.push(Action::Place(PlaceAction::GroupNew(None)));
                     }
+                    self.draw_sync_section(ui, &mut acts);
                     self.section(ui, "Disques", &mut acts, None);
                     for d in self.drives.clone() {
                         self.side_item(ui, Icon::Drive, &d.label, &d.root, None, &mut acts, |_, _, _| {});

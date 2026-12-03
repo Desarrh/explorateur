@@ -120,6 +120,32 @@ mod imp {
         }
     }
 
+    /// Met la fenêtre au premier plan même quand Windows le refuse à un simple `SetForegroundWindow`
+    /// (dossier reçu d'une autre appli) : rattachement bref au fil de la fenêtre active.
+    pub fn force_foreground(hwnd: isize) {
+        use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
+        };
+        let hwnd = hwnd as windows_sys::Win32::Foundation::HWND;
+        unsafe {
+            if IsIconic(hwnd) != 0 {
+                ShowWindow(hwnd, SW_RESTORE);
+            }
+            let fg = GetForegroundWindow();
+            if fg == hwnd {
+                return;
+            }
+            let (me, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(fg, std::ptr::null_mut()));
+            let attached = other != 0 && other != me && AttachThreadInput(me, other, 1) != 0;
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+            if attached {
+                AttachThreadInput(me, other, 0);
+            }
+        }
+    }
+
     pub fn key_down(vk: i32) -> bool {
         unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk) < 0 }
     }
@@ -169,8 +195,11 @@ pub mod default_explorer {
     /// Valeurs où l'on garde ce qu'il y avait avant nous.
     const OLD_DEFAULT: &str = "AncienDefaut";
     const OLD_WIN_E: &str = "AncienWinE";
+    /// Verbes explicites redirigés aussi, et valeur qui marque ceux que l'on a créés.
+    const EXPLICIT_VERBS: [&str; 2] = ["open", "explore"];
+    const MARK: &str = "Explorateur";
 
-    fn set(sub: &str, name: Option<&str>, value: &str) -> bool {
+    pub(crate) fn set(sub: &str, name: Option<&str>, value: &str) -> bool {
         let sub = wide(sub);
         let name_w = name.map(wide);
         let data: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
@@ -186,7 +215,7 @@ pub mod default_explorer {
         }
     }
 
-    fn get_value(sub: &str, name: Option<&str>) -> Option<String> {
+    pub(crate) fn get_value(sub: &str, name: Option<&str>) -> Option<String> {
         let sub = wide(sub);
         let name_w = name.map(wide);
         let mut buf = vec![0u16; 2048];
@@ -213,7 +242,7 @@ pub mod default_explorer {
         get_value(sub, None)
     }
 
-    fn delete_value(sub: &str, name: Option<&str>) {
+    pub(crate) fn delete_value(sub: &str, name: Option<&str>) {
         let sub = wide(sub);
         let name_w = name.map(wide);
         unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, sub.as_ptr(), name_w.as_ref().map(|n| n.as_ptr()).unwrap_or(std::ptr::null())) };
@@ -252,6 +281,19 @@ pub mod default_explorer {
             ok &= set(&verb, None, "Ouvrir dans Explorateur");
             ok &= set(&format!(r"{verb}\command"), None, &command(exe, class));
             ok &= set(&shell, None, VERB);
+            // Verbes « open » et « explore » demandés explicitement par une appli (ShellExecute) :
+            // sans eux, ces appels repartent vers l'Explorateur Windows (issue #1). Seulement s'ils
+            // ne sont pas déjà définis par quelqu'un d'autre ; marqués pour ne retirer que les nôtres.
+            for v in EXPLICIT_VERBS {
+                let key = format!(r"{shell}\{v}");
+                if get(&format!(r"{key}\command")).is_some() && get_value(&key, Some(MARK)).is_none() {
+                    continue;
+                }
+                ok &= set(&key, Some(MARK), "1");
+                ok &= set(&format!(r"{key}\command"), None, &command(exe, class));
+                // (une valeur DelegateExecute vide fait passer la commande avant celle de Windows)
+                ok &= set(&format!(r"{key}\command"), Some("DelegateExecute"), "");
+            }
         }
         let win_e = format!(r"{base}\{WIN_E}");
         let mine = format!("\"{exe}\"");
@@ -270,6 +312,12 @@ pub mod default_explorer {
             let verb = format!(r"{shell}\{VERB}");
             let old = get_value(&verb, Some(OLD_DEFAULT));
             delete_tree(&verb);
+            for v in EXPLICIT_VERBS {
+                let key = format!(r"{shell}\{v}");
+                if get_value(&key, Some(MARK)).is_some() {
+                    delete_tree(&key);
+                }
+            }
             // On ne touche à la valeur par défaut que si c'est la nôtre.
             if get(&shell).as_deref() == Some(VERB) {
                 match old {
@@ -294,7 +342,7 @@ pub mod default_explorer {
     }
 
     /// Exe de développement (`target\…`) : jamais inscrit comme explorateur par défaut.
-    fn is_dev_build(exe: &std::path::Path) -> bool {
+    pub(crate) fn is_dev_build(exe: &std::path::Path) -> bool {
         exe.components().any(|c| c.as_os_str().eq_ignore_ascii_case("target"))
     }
 
@@ -319,7 +367,10 @@ pub mod default_explorer {
     pub fn refresh_if_moved() -> bool {
         let Ok(exe) = std::env::current_exe() else { return false };
         let Some(reg) = registered_exe_at(CLASSES) else { return false };
-        if reg.eq_ignore_ascii_case(&exe.to_string_lossy()) || is_dev_build(&exe) || super::virtualized() {
+        // (inscription d'avant la 0.3.3 : sans les verbes « open » / « explore », on les ajoute)
+        let open = format!(r"{CLASSES}\Directory\shell\open");
+        let verbs_ok = get_value(&open, Some(MARK)).is_some() || get(&format!(r"{open}\command")).is_some();
+        if (verbs_ok && reg.eq_ignore_ascii_case(&exe.to_string_lossy())) || is_dev_build(&exe) || super::virtualized() {
             return false;
         }
         enable().is_ok()

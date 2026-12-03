@@ -14,6 +14,8 @@ mod recents;
 mod sizes;
 mod sysicons;
 mod spacemap;
+mod synchro;
+mod synchro_ui;
 #[cfg(test)]
 mod tests;
 mod thumbs;
@@ -143,6 +145,17 @@ impl Runner {
         if std::mem::take(&mut app.bring_front) && !socle::testmode::enabled() {
             gfx.window.set_minimized(false);
             gfx.window.focus_window();
+            // Windows refuse souvent le premier plan à une appli qui n'a pas reçu le dernier clic
+            // (issue #1) : on s'accroche un instant au fil de la fenêtre au premier plan.
+            #[cfg(windows)]
+            {
+                use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                if let Ok(h) = gfx.window.window_handle() {
+                    if let RawWindowHandle::Win32(w) = h.as_raw() {
+                        winx::force_foreground(w.hwnd.get());
+                    }
+                }
+            }
         }
     }
 
@@ -270,6 +283,14 @@ fn main() {
     socle::crash::install(app::app_name(), env!("CARGO_PKG_VERSION"));
     // Mise à jour à l'essai : si cette version plante, ou démarre 2 fois sans afficher sa 1re
     // image, l'ancienne est remise en place et relancée (et la version ratée n'est plus proposée).
+    // Ouverture de session (clé « Exécuter ») : relance la synchro si elle est activée, sans
+    // fenêtre, puis s'arrête. Avant la mise à jour à l'essai : ce lancement n'est pas un démarrage.
+    if std::env::args().any(|a| a == "--synchro") {
+        if app::Settings::load().sync {
+            let _ = synchro::ensure_running(&synchro::dir(), synchro::Net::Internet);
+        }
+        return;
+    }
     socle::update::rollback_on_panic();
     if socle::update::startup() == socle::update::Startup::RolledBack {
         return;
