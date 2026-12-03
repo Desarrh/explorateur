@@ -1,7 +1,7 @@
 # Explorateur — stack technique (document de référence)
 
 Doc de référence du projet. La présentation publique (en anglais, avec les performances) est dans [README.md](README.md).
-Tout ce qui suit est relevé dans le code de `main` (version 0.3.4). Rapports de relecture (EGM) dans `egm/`,
+Tout ce qui suit est relevé dans le code de `main` (version 0.3.5). Rapports de relecture (EGM) dans `egm/`,
 hors dépôt.
 
 ## 1. But et direction
@@ -335,7 +335,18 @@ les commits. Dépôt public `Desarrh/explorateur`.
   existait déjà ; les fichiers créés depuis restent), conflits côte à côte (taille, date, 3 Ko de texte ; garder
   l'une → l'autre à la corbeille, ou les deux → « nom (de PC).ext »), arrêter. Demande d'accès d'un invité :
   fenêtre « Accepter et partager » seulement tant qu'une invitation est ouverte. « Ne pas synchroniser » /
-  « Synchroniser de nouveau » sur un élément d'un dossier synchronisé (`.stignore`, motif ancré échappé).
+  « Synchroniser de nouveau » sur un élément d'un dossier synchronisé (`.stignore`, motif ancré échappé, mis en
+  tête des règles : la 1re qui correspond gagne).
+  **Mode dépôt (Git + synchro)** : sur un dossier qui contient `.git`, « Synchroniser » liste ce que Git ignore
+  (`git --no-optional-locks status --ignored`, lecture seule, sans `.git`, `node_modules` ni builds), avec la taille ;
+  cochés d'avance : noms de données (résultat, log, sortie, output, rapport, e2e, trace) ; secrets (`.env*`, `*.pem`,
+  `*.key`, `*.pfx`, `id_rsa*`, `rclone.conf`, `*credentials*`) grisés. Règles `repo_ignores` : `/.git`, `node_modules`,
+  secrets, puis `!/<choix>`, puis `*` (le code suivi par Git ne part jamais). Le dossier naît **en pause**, reçoit ses
+  règles, puis repart (aucun parcours sans elles) ; l'invitation emporte les règles (`i`), appliquées de même chez
+  l'invité. Pastilles seulement sur ce qui est partagé (`shared_in_repo`) ; ailleurs : « Pas synchronisé (suivi par Git) ».
+  **Arrivées signalées** : `ItemFinished` (émis seulement pour ce qui vient d'un autre PC) groupés par réveil du suivi ;
+  au-delà de 10 Mo, toast « Reçu de PC : nom (taille) » (historique du 1er appel ignoré). **Télécharger en priorité** :
+  clic droit sur un fichier en attente → `/rest/db/prio`.
   Pastilles en liste (Check `add`, Refresh `live`, Warning `del`, Block `muted`) et « Par » (dernier PC, date) dans
   l'aperçu. Fichiers déposés depuis une autre appli : déplacés sur le même disque, copiés ailleurs (Maj :
   déplacer, Ctrl : copier), comme Windows.
@@ -406,6 +417,7 @@ ce qui concerne l'explorateur.
   même API GitHub que le fichier). La signature ed25519 des releases reste à faire (socle).
 - Synchro : copie complète sur chaque PC (pas de fichiers à la demande), pas de téléphone ; pastilles en liste
   seulement (pas en grille) ; un dossier en cours de synchro liste au plus 2 000 fichiers en attente par appareil ;
+  mode dépôt : un fichier forcé dans Git (`git add -f`) dans un dossier partagé serait aussi synchronisé (à éviter) ;
   conflits cherchés à la fin de chaque synchro (200 000 entrées au plus) ; la demande d'accès d'un invité n'apparaît
   que si l'explorateur est ouvert chez celui qui invite ; au 1er lancement réel, Windows demande d'autoriser
   `syncthing.exe` sur le réseau ; le NAS (Syncthing déjà installé) se règle une fois pour accepter seul les dossiers.

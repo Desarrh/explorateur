@@ -132,6 +132,10 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
   a given time, then restores them (the current version is kept too).
 - **Conflicts are never overwritten**: both versions are kept and shown side by side; keep one (the other goes
   to the recycle bin) or both.
+- **Git repositories**: on a folder that is a Git repo, the app lists what Git ignores (logs, test results, data)
+  with sizes and lets you pick; only those are synced, never the code, `.git`, dependencies, build folders or
+  secrets (`.env`, keys). GitHub keeps the code, the sync keeps the big files: no clash. Invites carry the same rules.
+- A discreet message when big files arrive from another PC, and *Télécharger en priorité* on a file still on its way.
 - Status badges on every synced file (up to date, syncing, conflict, excluded), the PC that last changed it in the
   preview pane, right-click → *Ne pas synchroniser* for a sub-folder.
 - Without Syncthing (not installed, stopped, crashed) the explorer works as usual. Usage reporting and crash

@@ -66,6 +66,22 @@ conflits **jamais supprimés** (`maxConflicts = -1`).
   l'une (l'autre va à la corbeille), ou les deux (« nom (de PC-Bob).ext »).
 - **Ne pas synchroniser** (QOL) : clic droit sur un sous-dossier ou un fichier.
 
+## Avec GitHub (mode dépôt)
+
+Synchroniser un dossier Git entier entre deux PC actifs casse les dépôts : `.git` (index, références) modifié des
+deux côtés en même temps, et des conflits entre la synchro et `git pull`. La règle est donc simple : **le code et
+`.git` passent par GitHub, la synchro ne transporte que ce que Git ignore**.
+
+- Clic droit sur le dossier du projet, puis « Synchroniser ce dossier… ». L'explorateur voit `.git` et liste ce
+  que Git ignore, avec la taille. Pour Optiskan, le gros morceau est `experiences/ia-audit/resultats`, environ 1,5 Go.
+- Ne partent jamais : `.git`, `node_modules`, les dossiers de build, les secrets (`.env*`, clés, `rclone.conf`). Le
+  reste du code non plus : la dernière règle ignore tout ce qui n'a pas été choisi.
+- Le dossier est créé en pause, reçoit ses règles, puis démarre : même au premier parcours, aucun fichier de code
+  n'est envoyé.
+- L'invitation emporte les règles. Le cofondateur clone le dépôt depuis GitHub, puis rejoint le dossier **dans son
+  clone**. Chacun garde son `git pull` / `git push`, et les résultats arrivent tout seuls.
+- À éviter : forcer dans Git (`git add -f`) un fichier d'un dossier partagé.
+
 ## Vérifié
 
 - Tests unitaires : codes d'invitation (expiration, code tronqué), configuration, client HTTP,
@@ -74,7 +90,8 @@ conflits **jamais supprimés** (`maxConflicts = -1`).
   deux instances en boucle locale (127.0.0.1, sans découverte, relais ni NAT). On a vérifié avec
   `Get-NetTCPConnection` qu'aucun port n'est ouvert vers l'extérieur et qu'il n'y a aucune socket
   UDP. Le test enchaîne : invitation, demande, acceptation, arrivée d'un fichier, modification en
-  retour, version gardée, restauration, exclusion, retrait d'accès.
+  retour, version gardée, restauration, mode dépôt (seul `resultats/` passe, ni le code ni le `.env`), arrivée
+  signalée (12 Mo), exclusion, retrait d'accès.
 
 ## Limites et suite
 

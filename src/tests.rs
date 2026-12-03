@@ -1210,7 +1210,7 @@ fn capture_places() {
 #[test]
 fn synchro_invitation_aller_retour() {
     use crate::synchro::{Invite, now};
-    let i = Invite { d: "AAAAAAA-BBBBBBB".into(), n: "PC de Cesar".into(), f: "abcde-fghij".into(), l: "Données é".into(), e: now() + 3600 };
+    let i = Invite { d: "AAAAAAA-BBBBBBB".into(), n: "PC de Cesar".into(), f: "abcde-fghij".into(), l: "Données é".into(), e: now() + 3600, i: vec![] };
     let code = i.encode();
     assert!(code.starts_with("EXPLO1-"));
     assert_eq!(Invite::decode(&code).unwrap(), i);
@@ -1360,8 +1360,8 @@ fn synchro_bout_en_bout() {
     let fa = root.join("dossier-a");
     std::fs::create_dir_all(&fa).unwrap();
     std::fs::write(fa.join("base.db"), b"v1").unwrap();
-    let fid = add_folder(&a, &fa).unwrap();
-    let inv = Invite::decode(&Invite { d: ida.clone(), n: "A".into(), f: fid.clone(), l: "Données".into(), e: now() + 600 }.encode()).unwrap();
+    let fid = add_folder(&a, &fa, &[]).unwrap();
+    let inv = Invite::decode(&Invite { d: ida.clone(), n: "A".into(), f: fid.clone(), l: "Données".into(), e: now() + 600, i: vec![] }.encode()).unwrap();
     let fb = root.join("dossier-b");
     join(&b, &inv, &fb, &[format!("tcp://127.0.0.1:{pa}")]).unwrap();
     // A voit la demande de B et l'accepte.
@@ -1388,10 +1388,43 @@ fn synchro_bout_en_bout() {
     let errs = restore(&a, &fid, &[("base.db".into(), vs["base.db"][0].clone())]).unwrap();
     assert!(errs.is_empty(), "{errs:?}");
     wait("v1 restaurée chez A", 30, &|| std::fs::read(fa.join("base.db")).ok().as_deref() == Some(b"v1"));
+    // Mode dépôt : seules les données choisies passent (ni le code, ni le .env), règles reprises par l'invité.
+    let ra = root.join("depot-a");
+    std::fs::create_dir_all(ra.join("resultats")).unwrap();
+    std::fs::write(ra.join("code.rs"), "fn main() {}").unwrap();
+    std::fs::write(ra.join(".env"), "SECRET=1").unwrap();
+    std::fs::write(ra.join("resultats").join("run.log"), "ok").unwrap();
+    let rid = add_folder(&a, &ra, &repo_ignores(&["resultats".into()])).unwrap();
+    let rules = a.get(&format!("/rest/db/ignores?folder={}", enc(&rid))).unwrap()["ignore"].as_array().unwrap().len();
+    assert!(rules > 3, "règles posées avant le parcours");
+    let inv2 = Invite { d: ida.clone(), n: "A".into(), f: rid.clone(), l: "depot".into(), e: now() + 600, i: repo_ignores(&["resultats".into()]) };
+    let rb = root.join("depot-b");
+    join(&b, &Invite::decode(&inv2.encode()).unwrap(), &rb, &[]).unwrap();
+    share(&a, &rid, &idb, "B").unwrap();
+    wait("résultats arrivés chez B", 90, &|| rb.join("resultats").join("run.log").exists());
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(!rb.join("code.rs").exists() && !rb.join(".env").exists(), "ni code ni secret transmis");
+    // Arrivée signalée : le suivi de B voit 12 Mo arriver de A.
+    let hub = Hub::start(db.clone(), Net::Loopback(pb), egui::Context::default());
+    std::thread::sleep(Duration::from_secs(3));
+    std::fs::write(ra.join("resultats").join("gros.bin"), vec![7u8; 12 * 1024 * 1024]).unwrap();
+    let _ = a.call("POST", &format!("/rest/db/scan?folder={}", enc(&rid)), None, Duration::from_secs(10));
+    let t = Instant::now();
+    let mut seen = None;
+    while t.elapsed() < Duration::from_secs(90) && seen.is_none() {
+        if let Ok(Msg::Arrived(n, bytes, by, name)) = hub.rx.recv_timeout(Duration::from_secs(1)) {
+            seen = Some((n, bytes, by, name));
+        }
+    }
+    let (n, bytes, by, name) = seen.expect("arrivée signalée");
+    assert_eq!((n, bytes, name.as_str()), (1, 12 * 1024 * 1024, "gros.bin"));
+    assert!(ida.starts_with(&by), "auteur : A");
+    drop(hub);
     // « Ne pas synchroniser » et retrait d'accès.
     set_ignored(&a, &fid, "tmp", true).unwrap();
-    assert!(snapshot(&a).unwrap().folders[0].ignores.contains(&"/tmp".to_string()));
+    assert!(snapshot(&a).unwrap().folders.iter().find(|f| f.id == fid).unwrap().ignores.contains(&"/tmp".to_string()));
     revoke(&a, &fid, &idb).unwrap();
+    revoke(&a, &rid, &idb).unwrap();
     assert!(snapshot(&a).unwrap().devices.is_empty(), "B oublié");
     shutdown(&a);
     shutdown(&b);
@@ -1451,4 +1484,42 @@ fn capture_synchro() {
             |_| true,
         );
     }
+}
+
+#[test]
+fn synchro_mode_depot() {
+    use crate::synchro::{git_ignored, repo_ignores, shared_in_repo};
+    let rules = repo_ignores(&["experiences/ia-audit/resultats".into(), "worker-e2e.log".into()]);
+    assert_eq!(rules.last().map(|s| s.as_str()), Some("*"), "tout le reste ignoré");
+    let pos = |p: &str| rules.iter().position(|r| r == p).unwrap();
+    assert!(pos(".env*") < pos("!/experiences/ia-audit/resultats"), "secrets exclus avant les inclusions");
+    assert!(shared_in_repo(&rules, "experiences/ia-audit/resultats/run.json"));
+    assert!(shared_in_repo(&rules, "experiences"), "parent d'une inclusion : parcouru");
+    assert!(!shared_in_repo(&rules, "apps/web/src/main.ts"), "le code reste à Git");
+    assert!(shared_in_repo(&["/tmp".into()], "src/a.rs"), "dossier normal : tout est partagé");
+    // Ce que Git ignore, avec suggestions et secrets.
+    let d = tmpdir("sync-depot");
+    git_t(&d, &["init", "-q"]);
+    std::fs::write(d.join(".gitignore"), "resultats/
+node_modules/
+target/
+.env
+*.log
+donnees/
+").unwrap();
+    for (f, n) in [("resultats/run.json", 3000), ("node_modules/x.js", 10), ("target/a.exe", 10), (".env", 10), ("app.log", 500), ("donnees/b.db", 100), ("src/main.rs", 10)] {
+        let p = d.join(f.replace('/', "\\"));
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, vec![b'x'; n]).unwrap();
+    }
+    let items = git_ignored(&d).unwrap();
+    let get = |r: &str| items.iter().find(|i| i.rel == r).cloned();
+    assert!(get("node_modules").is_none() && get("target").is_none(), "dépendances et builds écartés");
+    let res = get("resultats").unwrap();
+    assert!(res.is_dir && res.suggested && res.size == 3000);
+    assert!(get("app.log").unwrap().suggested);
+    assert!(!get("donnees").unwrap().suggested, "« données » : à cocher soi-même (peut contenir des données perso)");
+    assert!(get(".env").unwrap().secret);
+    assert!(get("src").is_none() && get("src/main.rs").is_none(), "le code suivi n'est pas proposé");
+    let _ = std::fs::remove_dir_all(&d);
 }

@@ -583,12 +583,124 @@ fn folder_body(api: &Api, id: &str, label: &str, path: &Path, others: &[String])
     Ok(f)
 }
 
-/// Synchronise un dossier existant (identifiant neuf). Renvoie l'identifiant.
-pub fn add_folder(api: &Api, path: &Path) -> Result<String, String> {
+/// Synchronise un dossier existant (identifiant neuf). Renvoie l'identifiant. `ignores` : règles
+/// posées **avant** le premier parcours (mode dépôt : rien du code ne part, même une seconde).
+pub fn add_folder(api: &Api, path: &Path, ignores: &[String]) -> Result<String, String> {
     let label = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Dossier".into());
     let id = format!("{}-{}", &token(10)[..5], &token(10)[5..10]);
-    api.send("POST", "/rest/config/folders", &folder_body(api, &id, &label, path, &[])?)?;
+    create_folder(api, folder_body(api, &id, &label, path, &[])?, ignores)?;
     Ok(id)
+}
+
+/// Crée un dossier ; avec des règles d'exclusion, il naît en pause, reçoit ses règles, puis repart.
+fn create_folder(api: &Api, mut body: Value, ignores: &[String]) -> Result<(), String> {
+    if ignores.is_empty() {
+        return api.send("POST", "/rest/config/folders", &body).map(|_| ());
+    }
+    let id = body["id"].as_str().unwrap_or("").to_string();
+    body["paused"] = json!(true);
+    api.send("POST", "/rest/config/folders", &body)?;
+    api.send("POST", &format!("/rest/db/ignores?folder={}", enc(&id)), &json!({ "ignore": ignores }))?;
+    api.send("PATCH", &format!("/rest/config/folders/{}", enc(&id)), &json!({ "paused": false })).map(|_| ())
+}
+
+// ---------- Mode dépôt (Git + synchro) ----------
+
+/// Élément ignoré par Git, proposé au partage.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RepoItem {
+    /// Chemin relatif « / », sans « / » final.
+    pub rel: String,
+    pub is_dir: bool,
+    pub size: u64,
+    /// Coché d'avance : ressemble à des données (résultats, logs, sorties de tests).
+    pub suggested: bool,
+    /// Secret (.env, clés) : jamais partagé.
+    pub secret: bool,
+}
+
+/// Secrets : exclus dans tous les cas, à toute profondeur.
+pub const SECRET_PATTERNS: [&str; 7] = [".env*", "*.pem", "*.key", "*.pfx", "id_rsa*", "rclone.conf", "*credentials*"];
+
+fn is_secret(name: &str) -> bool {
+    let n = name.to_lowercase();
+    n.starts_with(".env") && n != ".env.example" && !n.ends_with(".example")
+        || n.ends_with(".pem")
+        || n.ends_with(".key")
+        || n.ends_with(".pfx")
+        || n.starts_with("id_rsa")
+        || n == "rclone.conf"
+        || n.contains("credentials")
+}
+
+fn looks_like_data(rel: &str) -> bool {
+    let n = rel.to_lowercase();
+    ["resultat", "result", "log", "sortie", "output", "rapport", "report", "e2e", "trace"].iter().any(|w| n.contains(w))
+}
+
+fn tree_size(p: &Path) -> u64 {
+    let Ok(m) = std::fs::symlink_metadata(p) else { return 0 };
+    if !m.is_dir() {
+        return m.len();
+    }
+    std::fs::read_dir(p).map(|rd| rd.flatten().map(|e| tree_size(&e.path())).sum()).unwrap_or(0)
+}
+
+/// Ce que Git ignore dans un dépôt (sans `.git`, dépendances ni dossiers de build), avec la taille.
+/// Lecture seule : `--no-optional-locks` n'écrit pas l'index. À appeler sur un thread.
+pub fn git_ignored(root: &Path) -> Result<Vec<RepoItem>, String> {
+    let mut c = std::process::Command::new("git");
+    c.arg("-C").arg(root).args(["--no-optional-locks", "status", "--ignored", "--porcelain=v1", "-z"]);
+    no_window(&mut c);
+    let out = c.output().map_err(|_| "git introuvable".to_string())?;
+    if !out.status.success() {
+        return Err("ce dossier n'est pas un dépôt Git lisible".into());
+    }
+    let mut items: Vec<RepoItem> = String::from_utf8_lossy(&out.stdout)
+        .split('\0')
+        .filter_map(|l| l.strip_prefix("!! "))
+        .filter_map(|rel| {
+            let is_dir = rel.ends_with('/');
+            let rel = rel.trim_end_matches('/').to_string();
+            let name = rel.rsplit('/').next().unwrap_or(&rel).to_lowercase();
+            if crate::fsx::is_build_dir(&name) || name == "node_modules" || name == ".git" {
+                return None;
+            }
+            let secret = is_secret(&name);
+            Some(RepoItem { suggested: !secret && looks_like_data(&rel), secret, size: 0, is_dir, rel })
+        })
+        .collect();
+    for it in &mut items {
+        it.size = tree_size(&root.join(it.rel.replace('/', "\\")));
+    }
+    items.sort_by(|a, b| b.size.cmp(&a.size));
+    Ok(items)
+}
+
+/// Règles `.stignore` du mode dépôt : secrets et dépendances exclus, puis seulement les éléments
+/// choisis, tout le reste (le code, suivi par Git) ignoré. La 1re règle qui correspond gagne.
+pub fn repo_ignores(includes: &[String]) -> Vec<String> {
+    let mut v = vec!["// Mode dépôt (explorateur) : le code passe par Git, seules ces données sont synchronisées".to_string(), "/.git".into(), "node_modules".into()];
+    v.extend(SECRET_PATTERNS.iter().map(|s| s.to_string()));
+    v.extend(includes.iter().map(|i| format!("!{}", ignore_pattern(i))));
+    v.push("*".into());
+    v
+}
+
+/// Mode dépôt (règles finissant par « * ») : `rel` (minuscules, « / ») est-il partagé ?
+pub fn shared_in_repo(ignores: &[String], rel: &str) -> bool {
+    if ignores.last().map(|l| l.as_str()) != Some("*") {
+        return true;
+    }
+    ignores.iter().filter_map(|l| l.strip_prefix("!/")).any(|inc| {
+        let inc = inc.replace('\\', "").to_lowercase();
+        rel == inc || rel.starts_with(&format!("{inc}/")) || inc.starts_with(&format!("{rel}/"))
+    })
+}
+
+/// Demande ce fichier avant les autres.
+pub fn prioritize(api: &Api, folder: &str, rel: &str) -> Result<(), String> {
+    api.call("POST", &format!("/rest/db/prio?folder={}&file={}", enc(folder), enc(rel)), None, Duration::from_secs(10)).map(|_| ())
 }
 
 /// Arrête la synchro d'un dossier (les fichiers restent sur le disque).
@@ -656,7 +768,7 @@ pub fn join(api: &Api, inv: &Invite, path: &Path, addresses: &[String]) -> Resul
     if api.get(&format!("/rest/config/folders/{}", enc(&inv.f))).is_ok() {
         return Err("ce dossier est déjà synchronisé sur ce PC".into());
     }
-    api.send("POST", "/rest/config/folders", &folder_body(api, &inv.f, &inv.l, path, std::slice::from_ref(&inv.d))?).map(|_| ())
+    create_folder(api, folder_body(api, &inv.f, &inv.l, path, std::slice::from_ref(&inv.d))?, &inv.i)
 }
 
 /// Ajoute ou retire un motif d'exclusion (« Ne pas synchroniser »). `rel` : chemin relatif « / ».
@@ -667,7 +779,9 @@ pub fn set_ignored(api: &Api, folder: &str, rel: &str, ignored: bool) -> Result<
     let pat = ignore_pattern(rel);
     lines.retain(|l| !l.eq_ignore_ascii_case(&pat));
     if ignored {
-        lines.push(pat);
+        // En tête (après les commentaires) : la 1re règle qui correspond gagne, même en mode dépôt.
+        let at = lines.iter().take_while(|l| l.starts_with("//")).count();
+        lines.insert(at, pat);
     }
     api.send("POST", &q, &json!({ "ignore": lines })).map(|_| ())
 }
@@ -706,6 +820,9 @@ pub struct Invite {
     pub l: String,
     /// Expiration (secondes Unix).
     pub e: i64,
+    /// Règles d'exclusion du dossier (mode dépôt), reprises à l'identique chez l'invité.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub i: Vec<String>,
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -971,6 +1088,9 @@ pub enum Msg {
     Author(PathBuf, String),
     Versions(String, Result<Versions, String>),
     Conflicts(String, Vec<ConflictInfo>),
+    RepoItems(PathBuf, Result<Vec<RepoItem>, String>),
+    /// Fichiers reçus d'un autre PC : (nombre, octets, appareil, exemple de nom).
+    Arrived(usize, u64, String, String),
 }
 
 /// Suivi de Syncthing sur un thread : relit l'état à chaque événement (attente longue, 0 % CPU au
@@ -1037,6 +1157,28 @@ impl Hub {
     }
 }
 
+/// Seuil au-delà duquel des arrivées sont signalées.
+pub const ARRIVAL_MIN_BYTES: u64 = 10 * 1024 * 1024;
+
+fn arrivals(api: &Api, folders: &HashMap<String, PathBuf>, got: &[(String, String)]) -> Option<Msg> {
+    let mut bytes = 0u64;
+    let mut biggest = (0u64, String::new(), String::new(), String::new());
+    for (f, item) in got {
+        let Some(root) = folders.get(f) else { continue };
+        let n = std::fs::metadata(root.join(item.replace('/', "\\"))).map(|m| m.len()).unwrap_or(0);
+        bytes += n;
+        if n >= biggest.0 {
+            biggest = (n, f.clone(), item.clone(), String::new());
+        }
+    }
+    if bytes < ARRIVAL_MIN_BYTES {
+        return None;
+    }
+    let by = file_author(api, &biggest.1, &biggest.2).map(|a| a.0).unwrap_or_default();
+    let name = biggest.2.rsplit(['/', '\\']).next().unwrap_or("").to_string();
+    Some(Msg::Arrived(got.len(), bytes, by, name))
+}
+
 fn watch(dir: &Path, net: Net, tx: &Sender<Msg>, stop: &AtomicBool, ctx: &egui::Context) {
     let send = |m: Msg| {
         let _ = tx.send(m);
@@ -1054,10 +1196,12 @@ fn watch(dir: &Path, net: Net, tx: &Sender<Msg>, stop: &AtomicBool, ctx: &egui::
     let mut since = 0u64;
     let mut fails = 0u32;
     while !stop.load(Ordering::Relaxed) {
-        match snapshot(&api) {
+        let folders: HashMap<String, PathBuf> = match snapshot(&api) {
             Ok(s) => {
                 fails = 0;
+                let f = s.folders.iter().map(|f| (f.id.clone(), f.path.clone())).collect();
                 send(Msg::Snap(Box::new(s)));
+                f
             }
             Err(e) => {
                 fails += 1;
@@ -1071,13 +1215,26 @@ fn watch(dir: &Path, net: Net, tx: &Sender<Msg>, stop: &AtomicBool, ctx: &egui::
                 }
                 continue;
             }
-        }
+        };
         // Attente longue du prochain événement utile (55 s au plus), puis petite pause pour grouper.
         let path = format!("/rest/events?since={since}&timeout=55&events={EVENTS}");
         match api.call("GET", &path, None, Duration::from_secs(70)) {
             Ok(v) => {
+                let first = since == 0;
+                let mut got: Vec<(String, String)> = Vec::new();
                 for e in v.as_array().into_iter().flatten() {
                     since = since.max(e["id"].as_u64().unwrap_or(0));
+                    // Fichier reçu (le puller n'émet ItemFinished que pour ce qui vient d'ailleurs).
+                    let d = &e["data"];
+                    if e["type"] == "ItemFinished" && d["error"].is_null() && d["action"] == "update" && d["type"] == "file" {
+                        got.push((d["folder"].as_str().unwrap_or("").into(), d["item"].as_str().unwrap_or("").into()));
+                    }
+                }
+                // (au 1er appel, l'API rend l'historique : ce n'est pas une arrivée)
+                if !first && !got.is_empty() {
+                    if let Some(m) = arrivals(&api, &folders, &got) {
+                        send(m);
+                    }
                 }
                 std::thread::sleep(Duration::from_millis(300));
             }

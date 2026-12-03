@@ -17,6 +17,7 @@ pub enum SyncAct {
     Versions(String),
     Conflicts(String),
     Ignore { folder: String, rel: String, on: bool },
+    Prio { folder: String, rel: String },
     Join,
 }
 
@@ -28,6 +29,8 @@ pub enum SyncWin {
     Versions { folder: String, data: Option<Result<Versions, String>>, hours: f32 },
     Conflicts { folder: String },
     ConfirmRemove { folder: String, label: String },
+    /// Mode dépôt : choisir les données hors Git à partager.
+    Repo { path: PathBuf, items: Option<Result<Vec<synchro::RepoItem>, String>>, checked: std::collections::HashSet<String> },
 }
 
 /// État de la synchro dans l'app.
@@ -129,6 +132,21 @@ impl App {
                 Msg::Conflicts(f, list) => {
                     self.sync.conflicts.insert(f, list);
                 }
+                Msg::RepoItems(p, r) => {
+                    if let Some(SyncWin::Repo { path, items, checked }) = &mut self.sync.win {
+                        if *path == p {
+                            if let Ok(list) = &r {
+                                *checked = list.iter().filter(|i| i.suggested).map(|i| i.rel.clone()).collect();
+                            }
+                            *items = Some(r);
+                        }
+                    }
+                }
+                Msg::Arrived(n, bytes, by, name) => {
+                    let from = self.sync.snap.as_ref().map(|s| s.device_name(&by)).unwrap_or(by);
+                    let size = crate::fsx::human_size(bytes);
+                    self.toast(if n == 1 { format!("Reçu de {from} : {name} ({size})") } else { format!("{n} fichiers reçus de {from} ({size}), dont {name}") }, false);
+                }
                 Msg::Snap(s) => {
                     self.sync.status.clear();
                     // Fin d'une synchro : on cherche les copies de conflit de ce dossier.
@@ -178,6 +196,9 @@ impl App {
         if f.ignores.iter().any(|i| i.eq_ignore_ascii_case(&synchro::ignore_pattern(&rel))) {
             return Some((Icon::Block, p.muted));
         }
+        if !synchro::shared_in_repo(&f.ignores, &rel) {
+            return None;
+        }
         let prefix = format!("{rel}/");
         if f.busy.contains(&rel) || f.busy.iter().any(|b| b.starts_with(&prefix)) {
             return Some((Icon::Refresh, p.live));
@@ -218,7 +239,15 @@ impl App {
             Some((f, rel)) if rel.is_empty() => {
                 ui.menu_button("Synchro", |ui| self.sync_folder_menu(ui, f, acts));
             }
+            Some((f, rel)) if !synchro::shared_in_repo(&f.ignores, &rel) => {
+                let _ = rel;
+                ui.label(RichText::new("Pas synchronisé (suivi par Git)").size(12.0).color(self.pal.muted));
+            }
             Some((f, rel)) => {
+                if !is_dir && f.busy.contains(&rel) && ui.button("Télécharger en priorité").on_hover_text("Ce fichier passe devant les autres.").clicked() {
+                    acts.push(Action::Sync(SyncAct::Prio { folder: f.id.clone(), rel: real_rel(&f.path, path) }));
+                    ui.close();
+                }
                 let ignored = f.ignores.iter().any(|i| i.eq_ignore_ascii_case(&synchro::ignore_pattern(&rel)));
                 let label = if ignored { "Synchroniser de nouveau" } else { "Ne pas synchroniser" };
                 if ui.button(label).on_hover_text("Ce fichier ou dossier reste sur ce PC, mais n’est plus envoyé aux autres.").clicked() {
@@ -332,9 +361,18 @@ impl App {
                     self.toast("Ce dossier ne peut pas être synchronisé (disque entier ou dossier système)", true);
                 } else if clash {
                     self.toast("Ce dossier contient ou est dans un dossier déjà synchronisé", true);
+                } else if path.join(".git").exists() {
+                    // Dépôt Git : le code passe par GitHub, on ne choisit que des données hors Git.
+                    let (p2, tx, c2) = (path.clone(), hub.tx.clone(), ctx.clone());
+                    std::thread::spawn(move || {
+                        let r = synchro::git_ignored(&p2);
+                        let _ = tx.send(Msg::RepoItems(p2, r));
+                        c2.request_repaint();
+                    });
+                    self.sync.win = Some(SyncWin::Repo { path, items: None, checked: Default::default() });
                 } else {
                     hub.run(&ctx, move |api| {
-                        synchro::add_folder(api, &path)?;
+                        synchro::add_folder(api, &path, &[])?;
                         Ok(format!("« {} » est synchronisé. Clic droit dessus → Synchro → Inviter quelqu’un.", path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()))
                     });
                 }
@@ -347,7 +385,7 @@ impl App {
                 let Some(snap) = &self.sync.snap else { return };
                 let label = self.sync_label(&folder);
                 let e = synchro::now() + synchro::INVITE_SECS;
-                let code = Invite { d: snap.my_id.clone(), n: snap.my_name.clone(), f: folder.clone(), l: label.clone(), e }.encode();
+                let code = Invite { d: snap.my_id.clone(), n: snap.my_name.clone(), f: folder.clone(), l: label.clone(), e, i: snap.folders.iter().find(|f| f.id == folder).map(|f| f.ignores.clone()).unwrap_or_default() }.encode();
                 self.s.sync_invites.push(OpenInvite { folder, label: label.clone(), expires: e });
                 self.ctx.copy_text(code.clone());
                 self.sync.win = Some(SyncWin::Invite { label, code });
@@ -366,6 +404,7 @@ impl App {
                 synchro::set_ignored(api, &folder, &rel, on)?;
                 Ok(if on { format!("« {rel} » n’est plus synchronisé") } else { format!("« {rel} » est de nouveau synchronisé") })
             }),
+            SyncAct::Prio { folder, rel } => hub.run(&ctx, move |api| synchro::prioritize(api, &folder, &rel).map(|_| format!("« {rel} » passe en premier"))),
             SyncAct::Join => self.sync.win = Some(SyncWin::Join { code: String::new(), path: String::new(), err: String::new() }),
         }
     }
@@ -607,6 +646,66 @@ impl App {
                         }
                     });
                     if ui.button("Fermer").clicked() {
+                        close = true;
+                    }
+                });
+            }
+            Some(SyncWin::Repo { path, items, checked }) => {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                win(&format!("Synchroniser le dépôt « {name} »")).show(&ctx, |ui| {
+                    ui.set_max_width(560.0);
+                    ui.label("C’est un dépôt Git : le code passe déjà par GitHub. Choisis les données hors Git à avoir sur les deux PC (logs, résultats, bases).");
+                    ui.label(RichText::new("Jamais partagés : le code, .git, node_modules, les dossiers de build et les secrets (.env, clés).").size(12.0).color(p.muted));
+                    ui.add_space(4.0);
+                    match items {
+                        None => {
+                            ui.label(RichText::new("Recherche de ce que Git ignore…").color(p.muted));
+                        }
+                        Some(Err(e)) => {
+                            ui.label(RichText::new(e.as_str()).color(p.del));
+                        }
+                        Some(Ok(list)) => {
+                            if list.is_empty() {
+                                ui.label("Git n’ignore aucun fichier de données ici : rien à synchroniser.");
+                            }
+                            egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                                for it in list.iter() {
+                                    ui.horizontal(|ui| {
+                                        let mut on = checked.contains(&it.rel);
+                                        let label = format!("{}{}", it.rel, if it.is_dir { "/" } else { "" });
+                                        let r = ui.add_enabled(!it.secret, egui::Checkbox::new(&mut on, label));
+                                        if r.changed() {
+                                            if on { checked.insert(it.rel.clone()); } else { checked.remove(&it.rel); }
+                                        }
+                                        let info = if it.secret { "secret : jamais partagé".to_string() } else { crate::fsx::human_size(it.size) };
+                                        ui.label(RichText::new(info).size(12.0).color(if it.secret { p.del } else { p.muted }));
+                                    });
+                                }
+                            });
+                            let total: u64 = list.iter().filter(|i| checked.contains(&i.rel)).map(|i| i.size).sum();
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                let ok = !checked.is_empty();
+                                let txt = format!("Synchroniser ({} élément(s), {})", checked.len(), crate::fsx::human_size(total));
+                                if ui.add_enabled(ok, egui::Button::new(RichText::new(txt).color(p.on_accent).strong()).fill(p.accent)).clicked() {
+                                    if let Some(hub) = &self.sync.hub {
+                                        let mut inc: Vec<String> = checked.iter().cloned().collect();
+                                        inc.sort();
+                                        let (dir, rules) = (path.clone(), synchro::repo_ignores(&inc));
+                                        hub.run(&hub_ctx, move |api| {
+                                            synchro::add_folder(api, &dir, &rules)?;
+                                            Ok("Dépôt synchronisé (données hors Git seulement). Clic droit dessus → Synchro → Inviter quelqu’un.".into())
+                                        });
+                                    }
+                                    close = true;
+                                }
+                                if ui.button("Annuler").clicked() {
+                                    close = true;
+                                }
+                            });
+                        }
+                    }
+                    if !matches!(items, Some(Ok(_))) && ui.button("Fermer").clicked() {
                         close = true;
                     }
                 });
