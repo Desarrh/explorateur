@@ -1,7 +1,7 @@
 # Explorateur — stack technique (document de référence)
 
 Doc de référence du projet. La présentation publique (en anglais, avec les performances) est dans [README.md](README.md).
-Tout ce qui suit est relevé dans le code de `main` (version 0.3.5). Rapports de relecture (EGM) dans `egm/`,
+Tout ce qui suit est relevé dans le code de `main` (version 0.3.6). Rapports de relecture (EGM) dans `egm/`,
 hors dépôt.
 
 ## 1. But et direction
@@ -340,7 +340,9 @@ les commits. Dépôt public `Desarrh/explorateur`.
   **Mode dépôt (Git + synchro)** : sur un dossier qui contient `.git`, « Synchroniser » liste ce que Git ignore
   (`git --no-optional-locks status --ignored`, lecture seule, sans `.git`, `node_modules` ni builds), avec la taille ;
   cochés d'avance : noms de données (résultat, log, sortie, output, rapport, e2e, trace) ; secrets (`.env*`, `*.pem`,
-  `*.key`, `*.pfx`, `id_rsa*`, `rclone.conf`, `*credentials*`) grisés. Règles `repo_ignores` : `/.git`, `node_modules`,
+  `*.key`, `*.pfx`, `id_rsa*`, `rclone.conf`, `*credentials*`) grisés. Liste noire en dur (`NEVER_SHARE`, demandée par la session Optiskan) :
+  `tools/prospect/data` (contacts), `sauvegardes` (dumps), `exclusions`, `deploy/rclone.conf` — grisés et exclus par les
+  règles ; jamais cochés d'avance : `.log` isolés, artefacts `e2e-*`, `worker-tmp*`. Règles `repo_ignores` : `/.git`, `node_modules`,
   secrets, puis `!/<choix>`, puis `*` (le code suivi par Git ne part jamais). Le dossier naît **en pause**, reçoit ses
   règles, puis repart (aucun parcours sans elles) ; l'invitation emporte les règles (`i`), appliquées de même chez
   l'invité. Pastilles seulement sur ce qui est partagé (`shared_in_repo`) ; ailleurs : « Pas synchronisé (suivi par Git) ».

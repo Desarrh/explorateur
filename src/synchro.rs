@@ -622,6 +622,15 @@ pub struct RepoItem {
 /// Secrets : exclus dans tous les cas, à toute profondeur.
 pub const SECRET_PATTERNS: [&str; 7] = [".env*", "*.pem", "*.key", "*.pfx", "id_rsa*", "rclone.conf", "*credentials*"];
 
+/// Liste noire en dur (projet Optiskan, d'après sa session) : données personnelles, dumps de base,
+/// sites retirés, clés du bucket. Chemins relatifs ; un nom sans « / » vaut à toute profondeur.
+pub const NEVER_SHARE: [&str; 4] = ["tools/prospect/data", "sauvegardes", "exclusions", "deploy/rclone.conf"];
+
+fn never_share(rel: &str) -> bool {
+    let r = rel.to_lowercase();
+    NEVER_SHARE.iter().any(|n| r == *n || r.ends_with(&format!("/{n}")) || r.starts_with(&format!("{n}/")))
+}
+
 fn is_secret(name: &str) -> bool {
     let n = name.to_lowercase();
     n.starts_with(".env") && n != ".env.example" && !n.ends_with(".example")
@@ -633,9 +642,14 @@ fn is_secret(name: &str) -> bool {
         || n.contains("credentials")
 }
 
+/// Données à proposer : résultats, sorties, dossiers de logs. Pas les `.log` isolés, ni les artefacts
+/// régénérables (Playwright `e2e-*`, `worker-tmp*`).
 fn looks_like_data(rel: &str) -> bool {
     let n = rel.to_lowercase();
-    ["resultat", "result", "log", "sortie", "output", "rapport", "report", "e2e", "trace"].iter().any(|w| n.contains(w))
+    if n.ends_with(".log") || n.contains("e2e") || n.contains("worker-tmp") {
+        return false;
+    }
+    ["resultat", "result", "sortie", "output", "logs"].iter().any(|w| n.contains(w))
 }
 
 fn tree_size(p: &Path) -> u64 {
@@ -666,7 +680,7 @@ pub fn git_ignored(root: &Path) -> Result<Vec<RepoItem>, String> {
             if crate::fsx::is_build_dir(&name) || name == "node_modules" || name == ".git" {
                 return None;
             }
-            let secret = is_secret(&name);
+            let secret = is_secret(&name) || never_share(&rel);
             Some(RepoItem { suggested: !secret && looks_like_data(&rel), secret, size: 0, is_dir, rel })
         })
         .collect();
@@ -682,6 +696,7 @@ pub fn git_ignored(root: &Path) -> Result<Vec<RepoItem>, String> {
 pub fn repo_ignores(includes: &[String]) -> Vec<String> {
     let mut v = vec!["// Mode dépôt (explorateur) : le code passe par Git, seules ces données sont synchronisées".to_string(), "/.git".into(), "node_modules".into()];
     v.extend(SECRET_PATTERNS.iter().map(|s| s.to_string()));
+    v.extend(NEVER_SHARE.iter().map(|n| if n.contains('/') { format!("/{n}") } else { n.to_string() }));
     v.extend(includes.iter().map(|i| format!("!{}", ignore_pattern(i))));
     v.push("*".into());
     v

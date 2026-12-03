@@ -1506,18 +1506,25 @@ target/
 .env
 *.log
 donnees/
+sauvegardes/
+tools/prospect/data/
 ").unwrap();
-    for (f, n) in [("resultats/run.json", 3000), ("node_modules/x.js", 10), ("target/a.exe", 10), (".env", 10), ("app.log", 500), ("donnees/b.db", 100), ("src/main.rs", 10)] {
+    for (f, n) in [("resultats/run.json", 3000), ("node_modules/x.js", 10), ("target/a.exe", 10), (".env", 10), ("app.log", 500), ("donnees/b.db", 100), ("src/main.rs", 10), ("sauvegardes/dump.sql", 10), ("tools/prospect/data/contacts.csv", 10)] {
         let p = d.join(f.replace('/', "\\"));
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, vec![b'x'; n]).unwrap();
     }
+    std::fs::write(d.join("tools").join("prospect").join("lire.md"), "suivi").unwrap();
+    git_t(&d, &["add", "-A"]);
+    git_t(&d, &["commit", "-q", "-m", "init"]);
     let items = git_ignored(&d).unwrap();
     let get = |r: &str| items.iter().find(|i| i.rel == r).cloned();
     assert!(get("node_modules").is_none() && get("target").is_none(), "dépendances et builds écartés");
     let res = get("resultats").unwrap();
     assert!(res.is_dir && res.suggested && res.size == 3000);
-    assert!(get("app.log").unwrap().suggested);
+    assert!(!get("app.log").unwrap().suggested, "un .log isolé : régénérable");
+    assert!(get("sauvegardes").unwrap().secret && get("tools/prospect/data").unwrap().secret, "liste noire");
+    assert!(rules.contains(&"/tools/prospect/data".to_string()) && rules.contains(&"sauvegardes".to_string()));
     assert!(!get("donnees").unwrap().suggested, "« données » : à cocher soi-même (peut contenir des données perso)");
     assert!(get(".env").unwrap().secret);
     assert!(get("src").is_none() && get("src/main.rs").is_none(), "le code suivi n'est pas proposé");
