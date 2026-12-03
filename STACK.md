@@ -1,7 +1,7 @@
 # Explorateur — stack technique (document de référence)
 
 Doc de référence du projet. La présentation publique (en anglais, avec les performances) est dans [README.md](README.md).
-Tout ce qui suit est relevé dans le code de `main` (version 0.3.6). Rapports de relecture (EGM) dans `egm/`,
+Tout ce qui suit est relevé dans le code de `main` (version 0.3.7). Rapports de relecture (EGM) dans `egm/`,
 hors dépôt.
 
 ## 1. But et direction
@@ -349,6 +349,11 @@ les commits. Dépôt public `Desarrh/explorateur`.
   **Arrivées signalées** : `ItemFinished` (émis seulement pour ce qui vient d'un autre PC) groupés par réveil du suivi ;
   au-delà de 10 Mo, toast « Reçu de PC : nom (taille) » (historique du 1er appel ignoré). **Télécharger en priorité** :
   clic droit sur un fichier en attente → `/rest/db/prio`.
+  **Déplacer dans la synchro** (clic droit sur un dossier hors synchro → un dossier synchronisé hors mode dépôt) :
+  `move_into_sync` déplace (même disque seulement : renommage instantané) puis laisse une **jonction** (`mklink /J`,
+  sans admin) à l'ancien emplacement ; si la destination existe (données reçues de l'autre PC), fusion récursive sans
+  écrasement (« nom (de ce PC).ext ») ; jonction impossible → dossier remis à sa place (sans fusion). Une jonction est
+  vue comme un dossier par Git (un motif `resultats/` l'ignore toujours, vérifié par un test).
   Pastilles en liste (Check `add`, Refresh `live`, Warning `del`, Block `muted`) et « Par » (dernier PC, date) dans
   l'aperçu. Fichiers déposés depuis une autre appli : déplacés sur le même disque, copiés ailleurs (Maj :
   déplacer, Ctrl : copier), comme Windows.

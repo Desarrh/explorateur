@@ -1530,3 +1530,41 @@ tools/prospect/data/
     assert!(get("src").is_none() && get("src/main.rs").is_none(), "le code suivi n'est pas proposé");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn synchro_deplacer_avec_raccourci() {
+    use crate::synchro::{is_link, move_into_sync};
+    let d = tmpdir("sync-deplacer");
+    // Dépôt : resultats/ ignoré par Git ; données synchronisées à part.
+    let repo = d.join("depot");
+    let src = repo.join("experiences").join("resultats");
+    std::fs::create_dir_all(src.join("passe-1")).unwrap();
+    std::fs::write(src.join("passe-1").join("a.json"), "ici").unwrap();
+    std::fs::write(src.join("commun.txt"), "version d'ici").unwrap();
+    git_t(&repo, &["init", "-q"]);
+    std::fs::write(repo.join(".gitignore"), "resultats/\n").unwrap();
+    git_t(&repo, &["add", ".gitignore"]);
+    git_t(&repo, &["commit", "-q", "-m", "init"]);
+    // L'autre PC a déjà envoyé des données au même endroit.
+    let dest = d.join("Optiskan-donnees").join("resultats");
+    std::fs::create_dir_all(dest.join("passe-1")).unwrap();
+    std::fs::write(dest.join("passe-1").join("b.json"), "la-bas").unwrap();
+    std::fs::write(dest.join("commun.txt"), "version de l'autre").unwrap();
+    let n = move_into_sync(&src, &dest).unwrap();
+    assert_eq!(n, 1, "un seul nom en double");
+    assert!(is_link(&src), "raccourci laissé");
+    // Tout est là, rien d'écrasé, et lisible par l'ancien chemin.
+    assert_eq!(std::fs::read_to_string(src.join("passe-1").join("a.json")).unwrap(), "ici");
+    assert_eq!(std::fs::read_to_string(dest.join("passe-1").join("b.json")).unwrap(), "la-bas");
+    assert_eq!(std::fs::read_to_string(dest.join("commun.txt")).unwrap(), "version de l'autre");
+    assert_eq!(std::fs::read_to_string(dest.join("commun (de ce PC).txt")).unwrap(), "version d'ici");
+    // Un programme qui écrit à l'ancien chemin écrit dans la synchro.
+    std::fs::write(src.join("nouveau.log"), "x").unwrap();
+    assert!(dest.join("nouveau.log").exists());
+    // Git ne voit rien de nouveau : la jonction reste ignorée.
+    assert_eq!(git_t(&repo, &["status", "--porcelain"]).trim(), "", "jonction invisible pour Git");
+    // Déjà un raccourci : refusé.
+    assert!(move_into_sync(&src, &dest).is_err());
+    let _ = std::fs::remove_dir(&src); // la jonction seule
+    let _ = std::fs::remove_dir_all(&d);
+}

@@ -80,6 +80,11 @@ deux côtés en même temps, et des conflits entre la synchro et `git pull`. La 
   n'est envoyé.
 - L'invitation emporte les règles. Le cofondateur clone le dépôt depuis GitHub, puis rejoint le dossier **dans son
   clone**. Chacun garde son `git pull` / `git push`, et les résultats arrivent tout seuls.
+- Variante retenue pour Optiskan (dossier à part) : clic droit sur `experiences/ia-audit/resultats`, puis
+  « Déplacer dans la synchro », vers `C:\Projets\Optiskan-donnees`. Le dossier est déplacé (même disque :
+  instantané) et une jonction reste à sa place : le code du projet écrit toujours au même chemin, et Git ne voit
+  rien. Chez le cofondateur, même geste dans son clone : ses résultats sont réunis avec ceux déjà reçus, sans rien
+  écraser. Attention : une jonction Windows ne se résout pas dans un montage Docker.
 - À éviter : forcer dans Git (`git add -f`) un fichier d'un dossier partagé.
 
 ## Vérifié

@@ -18,6 +18,8 @@ pub enum SyncAct {
     Conflicts(String),
     Ignore { folder: String, rel: String, on: bool },
     Prio { folder: String, rel: String },
+    /// Déplacer un dossier dans un dossier synchronisé, raccourci laissé sur place.
+    MoveInto { src: PathBuf, dest: PathBuf },
     Join,
 }
 
@@ -29,6 +31,7 @@ pub enum SyncWin {
     Versions { folder: String, data: Option<Result<Versions, String>>, hours: f32 },
     Conflicts { folder: String },
     ConfirmRemove { folder: String, label: String },
+    ConfirmMove { src: PathBuf, dest: PathBuf },
     /// Mode dépôt : choisir les données hors Git à partager.
     Repo { path: PathBuf, items: Option<Result<Vec<synchro::RepoItem>, String>>, checked: std::collections::HashSet<String> },
 }
@@ -255,7 +258,20 @@ impl App {
                     ui.close();
                 }
             }
-            None if is_dir => {
+            None if is_dir && !synchro::is_link(path) => {
+                let targets: Vec<&synchro::Folder> = snap.folders.iter().filter(|f| f.ignores.last().map(|l| l.as_str()) != Some("*")).collect();
+                if !targets.is_empty() {
+                    ui.menu_button("Déplacer dans la synchro", |ui| {
+                        ui.label(RichText::new("Un raccourci reste ici : rien ne change pour les programmes qui y écrivent.").size(12.0).color(self.pal.muted));
+                        for f in targets {
+                            if ui.button(format!("Dans « {} »", f.label)).clicked() {
+                                let name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+                                acts.push(Action::Sync(SyncAct::MoveInto { src: path.to_path_buf(), dest: f.path.join(name) }));
+                                ui.close();
+                            }
+                        }
+                    });
+                }
                 if ui.button("Synchroniser ce dossier…").on_hover_text("Le garder à jour entre tes PC, avec les versions précédentes.").clicked() {
                     acts.push(Action::Sync(SyncAct::AddFolder(path.to_path_buf())));
                     ui.close();
@@ -405,6 +421,7 @@ impl App {
                 Ok(if on { format!("« {rel} » n’est plus synchronisé") } else { format!("« {rel} » est de nouveau synchronisé") })
             }),
             SyncAct::Prio { folder, rel } => hub.run(&ctx, move |api| synchro::prioritize(api, &folder, &rel).map(|_| format!("« {rel} » passe en premier"))),
+            SyncAct::MoveInto { src, dest } => self.sync.win = Some(SyncWin::ConfirmMove { src, dest }),
             SyncAct::Join => self.sync.win = Some(SyncWin::Join { code: String::new(), path: String::new(), err: String::new() }),
         }
     }
@@ -708,6 +725,33 @@ impl App {
                     if !matches!(items, Some(Ok(_))) && ui.button("Fermer").clicked() {
                         close = true;
                     }
+                });
+            }
+            Some(SyncWin::ConfirmMove { src, dest }) => {
+                win("Déplacer dans la synchro ?").show(&ctx, |ui| {
+                    ui.set_max_width(460.0);
+                    ui.label(format!("Le contenu de\n{}\nva dans\n{}", src.display(), dest.display()));
+                    ui.label(if dest.exists() {
+                        "Ce dossier existe déjà (reçu de l’autre PC) : les deux contenus sont réunis, rien n’est écrasé (un nom déjà pris devient « nom (de ce PC) »)."
+                    } else {
+                        "Même disque : c’est instantané."
+                    });
+                    ui.label(RichText::new("Un raccourci (jonction) reste à l’ancien emplacement : les programmes qui y écrivent continuent sans rien changer. Ferme d’abord ce qui écrit dedans.").size(12.0).color(p.muted));
+                    ui.horizontal(|ui| {
+                        if ui.add(egui::Button::new(RichText::new("Déplacer").color(p.on_accent).strong()).fill(p.accent)).clicked() {
+                            if let Some(hub) = &self.sync.hub {
+                                let (s2, d2) = (src.clone(), dest.clone());
+                                hub.run(&hub_ctx, move |_| {
+                                    let n = synchro::move_into_sync(&s2, &d2)?;
+                                    Ok(if n == 0 { "Déplacé ; un raccourci reste à l’ancien emplacement".to_string() } else { format!("Réunis ; {n} élément(s) en double gardés sous « (de ce PC) »") })
+                                });
+                            }
+                            close = true;
+                        }
+                        if ui.button("Annuler").clicked() {
+                            close = true;
+                        }
+                    });
                 });
             }
             Some(SyncWin::ConfirmRemove { folder, label }) => {

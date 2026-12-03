@@ -135,6 +135,8 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
 - **Git repositories**: on a folder that is a Git repo, the app lists what Git ignores (logs, test results, data)
   with sizes and lets you pick; only those are synced, never the code, `.git`, dependencies, build folders or
   secrets (`.env`, keys). GitHub keeps the code, the sync keeps the big files: no clash. Invites carry the same rules.
+- *Déplacer dans la synchro*: move a folder (e.g. a project's results) into a synced folder and leave a junction
+  in its place, so the programs writing there change nothing; merges with what the other PC already sent.
 - A discreet message when big files arrive from another PC, and *Télécharger en priorité* on a file still on its way.
 - Status badges on every synced file (up to date, syncing, conflict, excluded), the PC that last changed it in the
   preview pane, right-click → *Ne pas synchroniser* for a sub-folder.

@@ -713,6 +713,95 @@ pub fn shared_in_repo(ignores: &[String], rel: &str) -> bool {
     })
 }
 
+// ---------- Déplacer dans la synchro (raccourci laissé sur place) ----------
+
+/// Est-ce une jonction ou un lien symbolique ?
+pub fn is_link(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).map(|m| m.file_type().is_symlink() || {
+        use std::os::windows::fs::MetadataExt;
+        m.file_attributes() & 0x400 != 0 // FILE_ATTRIBUTE_REPARSE_POINT
+    }).unwrap_or(false)
+}
+
+fn drive(p: &Path) -> String {
+    p.components().next().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// Déplace le contenu de `src` dans `dest` ; un nom déjà pris garde les deux (« nom (de ce PC).ext »).
+/// Renvoie le nombre d'éléments renommés.
+fn merge_into(src: &Path, dest: &Path) -> Result<usize, String> {
+    let mut renamed = 0;
+    for e in std::fs::read_dir(src).map_err(|e| e.to_string())?.flatten() {
+        let (from, to) = (e.path(), dest.join(e.file_name()));
+        let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        if !to.exists() {
+            std::fs::rename(&from, &to).map_err(|e| format!("{} : {e}", from.display()))?;
+        } else if is_dir && to.is_dir() {
+            renamed += merge_into(&from, &to)?;
+            let _ = std::fs::remove_dir(&from);
+        } else {
+            let stem = to.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let ext = to.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+            let mut n = 1;
+            let mut alt = dest.join(format!("{stem} (de ce PC){ext}"));
+            while alt.exists() {
+                n += 1;
+                alt = dest.join(format!("{stem} (de ce PC) {n}{ext}"));
+            }
+            std::fs::rename(&from, &alt).map_err(|e| format!("{} : {e}", from.display()))?;
+            renamed += 1;
+        }
+    }
+    Ok(renamed)
+}
+
+/// Crée une jonction (`mklink /J`, sans droits admin) : `link` → `target`.
+pub fn junction(link: &Path, target: &Path) -> Result<(), String> {
+    let mut c = std::process::Command::new("cmd");
+    c.arg("/c").arg("mklink").arg("/J").arg(link).arg(target);
+    c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    no_window(&mut c);
+    match c.status() {
+        Ok(st) if st.success() && is_link(link) => Ok(()),
+        _ => Err("raccourci (jonction) impossible à créer".into()),
+    }
+}
+
+/// Déplace le dossier `src` dans `dest` (même disque : instantané) et laisse à sa place une jonction :
+/// les programmes qui écrivent dans `src` continuent sans rien changer. Si `dest` existe déjà
+/// (données reçues de l'autre PC), les contenus sont fusionnés sans rien écraser.
+pub fn move_into_sync(src: &Path, dest: &Path) -> Result<usize, String> {
+    if !src.is_dir() || is_link(src) {
+        return Err("ce n'est pas un dossier ordinaire (déjà un raccourci ?)".into());
+    }
+    if drive(src) != drive(dest) {
+        return Err("le dossier synchronisé doit être sur le même disque".into());
+    }
+    let (ls, ld) = (src.to_string_lossy().to_lowercase(), dest.to_string_lossy().to_lowercase());
+    if ld.starts_with(&format!("{ls}\\")) || ls.starts_with(&format!("{ld}\\")) || ls == ld {
+        return Err("l'un des dossiers contient l'autre".into());
+    }
+    let renamed = if dest.exists() {
+        let n = merge_into(src, dest)?;
+        std::fs::remove_dir(src).map_err(|e| format!("{} n'a pas pu être vidé : {e}", src.display()))?;
+        n
+    } else {
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::rename(src, dest).map_err(|e| format!("déplacement impossible (un fichier est ouvert ?) : {e}"))?;
+        0
+    };
+    if let Err(e) = junction(src, dest) {
+        // Rien n'est perdu : tout est dans `dest`. Sans fusion, on remet le dossier à sa place.
+        if renamed == 0 && !src.exists() && std::fs::rename(dest, src).is_ok() {
+            return Err(format!("{e} : dossier remis à sa place"));
+        }
+        return Err(format!("{e} : les fichiers sont dans {}", dest.display()));
+    }
+    Ok(renamed)
+}
+
 /// Demande ce fichier avant les autres.
 pub fn prioritize(api: &Api, folder: &str, rel: &str) -> Result<(), String> {
     api.call("POST", &format!("/rest/db/prio?folder={}&file={}", enc(folder), enc(rel)), None, Duration::from_secs(10)).map(|_| ())
