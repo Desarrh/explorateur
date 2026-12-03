@@ -963,7 +963,9 @@ fn explorateur_par_defaut_registre() {
     let reg = |sub: &str| -> Option<String> {
         let o = std::process::Command::new("reg").args(["query", &format!(r"HKCU\{base}\{sub}"), "/ve"]).output().ok()?;
         let t = String::from_utf8_lossy(&o.stdout).into_owned();
-        o.status.success().then(|| t.lines().find(|l| l.contains("REG_SZ")).map(|l| l.split("REG_SZ").nth(1).unwrap_or("").trim().replace("(value not set)", "")).unwrap_or_default())
+        // « (value not set) », « (valeur non définie) »… selon la langue de Windows : valeur vide.
+        let unset = |v: &str| if v.starts_with('(') && v.ends_with(')') { String::new() } else { v.to_string() };
+        o.status.success().then(|| t.lines().find(|l| l.contains("REG_SZ")).map(|l| unset(l.split("REG_SZ").nth(1).unwrap_or("").trim())).unwrap_or_default())
     };
     let set = |sub: &str, v: &str| {
         let ok = std::process::Command::new("reg").args(["add", &format!(r"HKCU\{base}\{sub}"), "/ve", "/d", v, "/f"]).output().unwrap().status.success();

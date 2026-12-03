@@ -122,6 +122,9 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
 **Windows integration**
 - Can become the default file explorer (`⋯` menu): <kbd>Win</kbd>+<kbd>E</kbd> and folders opened from the desktop
   or other apps open here, as a new tab of the running window. Only per-user registry keys, fully reversible.
+  *Show in folder* from browsers and other apps (`SHOpenFolderAndSelectItems`) opens the folder here and selects
+  the file: the window registers itself with the Windows shell (`IShellWindows`) like an Explorer window.
+  Not redirected: an app that runs `explorer.exe <path>` (or `explorer /select,…`) itself still gets Windows Explorer.
 - Single window: launching it again opens a tab in the existing window (named pipe, < 1 ms, no polling)
 - Pairs with [Lecteur universel](https://github.com/Desarrh/lecteur-universel): double-click media and documents to open them
   there, right-click → *Convertir en…* to convert. The list of formats comes from the viewer itself
@@ -167,6 +170,7 @@ Shared code (theme, icons, widgets, image decoders, settings, single instance, s
 | `src/places.rs` | Sidebar: custom quick access, pinned groups, color labels |
 | `src/sysicons.rs` | Windows icons (background loading, per-type cache) |
 | `src/winx.rs` | Windows clipboard, drag out, shell menu, default explorer |
+| `src/shellwin.rs` | Shell window registration (*Show in folder* from other apps) |
 | `src/fsx.rs` | Directory reading, file types, the one list of noisy folders |
 | `src/viewer.rs` | Lecteur universel link (open, quick look, `--formats`, `--convert`) |
 | `src/tests.rs` | Unit tests, benchmarks and headless screenshots |

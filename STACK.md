@@ -68,6 +68,7 @@ Profil release : `lto = "thin"`, `codegen-units = 4`, `strip = true`. En dev, d�
 | `src/places.rs` | Barre latérale : accès rapide personnalisable, groupes d'épingles repliables, couleurs de fichiers et dossiers (et leur suivi lors des renommages / déplacements) |
 | `src/sysicons.rs` | Icônes Windows (réglage « Icônes des fichiers ») : lues par le Shell sur un thread, cache par extension (par fichier pour `.exe` `.lnk` `.ico` `.url` `.msc`) |
 | `src/winx.rs` | Presse-papiers de fichiers, glisser vers l'extérieur (`SHDoDragDrop`), menu Windows natif, explorateur par défaut (registre HKCU), Claude Code, ouvrir avec, terminal |
+| `src/shellwin.rs` | Fenêtre inscrite dans `IShellWindows` (explorateur par défaut) : « Afficher dans le dossier » des autres applis (`SHOpenFolderAndSelectItems`) |
 | `src/viewer.rs` | Lien avec le lecteur universel (ouvrir, aperçu via `--apercu`, `--formats`, `--convert`) |
 | `src/tests.rs` | Tests unitaires (`cargo test --release`) + 3 benchmarks et 4 captures sans fenêtre, ignorés par défaut (`bench_affichage` : 10 000 fichiers) |
 
@@ -89,6 +90,7 @@ Windows (si le réglage est actif) ; 1 thread par chargement de dossier ; 2–4
 miniatures ; 1 file d'opérations ; 1 git (+ 1 thread par push) ; 1 pool rayon (4–16) pour les tailles ; 1 index ;
 pool `ignore` pour la recherche récursive ; watcher `notify` (onglets + dépôt) ; watcher `notify` récursif des
 disques fixes (récents, si la recherche globale est active) ; 1 écoute du tube d'instance (bloquante, 0 % CPU) ;
+1 inscription au Shell (`shellwin`, COM multithread, seulement en explorateur par défaut ; attend sur un canal) ;
 1 ménage du cache de miniatures au lancement ; threads ponctuels (mise à jour, disques et espace libre toutes
 les 10 s, début d'un fichier texte pour l'aperçu, écriture des réglages, candidats d'autocomplétion de la barre
 d'adresse, lecture de l'onglet « Récents », lecture de l'arbre de la carte de l'espace, réinscription de
@@ -206,7 +208,7 @@ ménage au lancement).
 **Style de code** : commentaires et textes d'UI en français ; modules courts par domaine ; état
 centralisé dans `App` ; actions différées ; pas d'`unwrap` sur les E/S (erreurs → toast rouge dans la barre
 d'état) ; `unsafe` limité aux appels Win32 de `winx.rs`, `fsx.rs`, `index.rs`, `thumbs.rs`, `ops.rs` (espace
-libre), `viewer.rs` (ressource de version), `sysicons.rs` (COM) et `app.rs` (vidage du presse-papiers) : Win32 et COM
+libre), `viewer.rs` (ressource de version), `sysicons.rs` (COM), `shellwin.rs` (COM) et `app.rs` (vidage du presse-papiers) : Win32 et COM
 seulement ; `grep unsafe src` fait foi.
 Panique → `crash.log` avec pile d'appels, signalé au lancement suivant.
 
@@ -226,6 +228,13 @@ et `"exe" %1` pour un disque (avec guillemets, « C:\" » arrivait en « C:" » 
 retiré à la réception). L'ancienne valeur par défaut est gardée (`AncienDefaut`, `AncienWinE`) et remise à la
 désactivation. Jamais activé depuis `target\` ni depuis un conteneur d'app ; au démarrage, chemin réinscrit si
 l'exe a bougé. Secours : `Explorateur.exe --retablir-explorateur`.
+« Afficher dans le dossier » (`SHOpenFolderAndSelectItems`, issue #2) : Windows cherche une fenêtre du dossier dans
+`IShellWindows`. Après la 1re image, un thread (`shellwin`) inscrit la fenêtre sous `SWC_EXPLORER` **et**
+`SWC_BROWSER` (`FindWindowSW` ne trouve que la classe exacte ; on ne sait pas laquelle Windows cherche) et annonce
+le dossier de l'onglet actif (`OnNavigate`, comparé à chaque image) ; `QueryService(SID_STopLevelBrowser)` →
+`IShellBrowser` → `IShellView::SelectItem` (ou `IFolderView::SelectAndPositionItems`) envoie le fichier à la boîte
+de réception, qui fait `ShowInFolder`. Un fichier passé en argument (ou par une 2ᵉ instance) est aussi montré dans
+son dossier. Pas en mode test ni depuis un conteneur. Non redirigé : `explorer.exe <chemin>` lancé directement.
 
 **Conteneur MSIX** : tout ce que lance l'app Claude (commandes, `maj.ps1`) écrit ses nouveaux fichiers
 d'AppData dans `%LOCALAPPDATA%\Packages\Claude_…\LocalCache`, invisible pour l'utilisateur, et son registre
