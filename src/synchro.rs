@@ -174,6 +174,7 @@ pub fn install(dir: &Path) -> Result<(), String> {
 #[derive(Clone, Copy, Debug)]
 pub enum Net {
     Internet,
+    #[cfg_attr(not(test), allow(dead_code))]
     Loopback(u16),
 }
 
@@ -374,6 +375,7 @@ pub fn set_autostart_at(key: &str, exe: &str, on: bool) -> bool {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn autostart_at(key: &str) -> Option<String> {
     crate::winx::default_explorer::get_value(key, Some(RUN_NAME))
 }

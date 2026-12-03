@@ -973,6 +973,7 @@ fn explorateur_par_defaut_registre() {
     };
     let _ = std::process::Command::new("reg").args(["delete", r"HKCU\Software\ExplorateurTest", "/f"]).output();
     set(r"Directory\shell", "autre-explorateur"); // valeur d'avant, à garder
+    set(r"Drive\shell\open\command", "autre.exe"); // verbe « open » d'une autre appli, à garder
     let exe = r"C:\Apps\Explorateur\Explorateur.exe";
     enable_at(base, exe).unwrap();
     assert!(is_enabled_at(base));
@@ -982,8 +983,7 @@ fn explorateur_par_defaut_registre() {
     assert_eq!(reg(r"Directory\shell").as_deref(), Some("explorateur"));
     assert_eq!(reg(r"Directory\shell\open\command").as_deref(), Some(format!("\"{exe}\" \"%1\"").as_str()), "verbe open explicite");
     assert_eq!(reg(r"Drive\shell\explore\command").as_deref(), Some(format!("\"{exe}\" %1").as_str()));
-    // Un verbe « open » déjà défini par une autre appli n'est pas touché.
-    set(r"Drive\shell\open\command", "autre.exe");
+    // Un verbe « open » déjà défini par une autre appli n'est pas touché, même réinscrit.
     enable_at(base, exe).unwrap();
     assert_eq!(reg(r"Drive\shell\open\command").as_deref(), Some("autre.exe"));
     disable_at(base);

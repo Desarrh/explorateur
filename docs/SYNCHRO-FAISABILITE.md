@@ -13,15 +13,12 @@ actuel. Le code open source est accepté s'il est caché sous notre interface.
 
 | | Piloter Syncthing | iroh (bibliothèque Rust) | Serveur maison sur le NAS |
 |---|---|---|---|
-| Taille ajoutée à l'exe | **0 Mo**. `syncthing.exe` v2.1.7 est téléchargé à la demande : zip de 14,3 Mo, exe de 34,8 Mo | iroh 1.6.0 : 363 crates à compiler, exe minimal mesuré plus bas | 0 côté PC, mais un client à écrire |
+| Taille ajoutée à l'exe | **0 Mo**. `syncthing.exe` v2.1.7 est téléchargé à la demande : zip de 14,3 Mo, exe de 34,8 Mo | **+10 à 13 Mo** : un exe minimal iroh 1.6.0 (`Endpoint::builder(N0).bind()`, profil release de l'explorateur) pèse **13,5 Mo**, 363 crates (tokio, rustls, reqwest…), à comparer aux 14 Mo de l'explorateur entier | 0 côté PC, mais un client à écrire |
 | Fiabilité face à la perte de données | Éprouvée depuis 2014 par des millions d'utilisateurs. Versions échelonnées intégrées, conflits gardés en double (`.sync-conflict-…`), écritures atomiques, blocs vérifiés par SHA-256 | **À écrire nous-mêmes** : index, vecteurs de version, conflits, reprise, renommages, suppressions. C'est là que naissent les pertes de données | À écrire aussi, et un seul point de panne |
 | Sécurité | TLS 1.3 de bout en bout, identité = empreinte de la clé de l'appareil, chaque appareil doit être accepté, accès retirable par dossier. Les relais publics ne voient que du chiffré | QUIC chiffré, identité = clé publique, « tickets » partageables : très bien, mais tout le contrôle d'accès est à écrire | TLS à monter, comptes à gérer, NAS exposé sur Internet |
 | Box et NAT | Découverte globale, UPnP, QUIC, relais publics en secours | Connexion directe + relais n0 en secours : très bon | Il faut ouvrir un port sur la box du NAS : réglage réseau, et exposition |
-| Temps de mise en œuvre | **1 jour** pour l'interface (fait) | 2 à 4 semaines pour un moteur fiable, puis des mois de rodage | 2 à 3 semaines, plus l'exposition réseau |
+| Temps de mise en œuvre | **1 jour** pour l'interface (fait, test de bout en bout en 11 s) | 2 à 4 semaines pour un moteur fiable, puis des mois de rodage | 2 à 3 semaines, plus l'exposition réseau |
 | NAS (Linux, déjà équipé de Syncthing) | Marche tel quel : il suffit de l'ajouter par son code d'appareil | Il faudrait compiler et faire tourner notre programme dessus | Oui, mais voir ci-dessus |
-
-Taille d'iroh : la compilation d'un exe minimal (`Endpoint::builder().bind()`) a été lancée pour
-mesurer. Résultat : voir le paragraphe « Mesure iroh » plus bas.
 
 ## Choix : piloter Syncthing
 
@@ -88,7 +85,3 @@ conflits **jamais supprimés** (`maxConflicts = -1`).
 - Sur le NAS : régler une fois, dans le Syncthing du NAS, les PC de l'équipe en « Accepter
   automatiquement » les dossiers.
 - Pas de fichiers « à la demande » (comme OneDrive) : chaque PC garde une copie complète.
-
-## Mesure iroh
-
-(complétée ci-dessous par la mesure)
