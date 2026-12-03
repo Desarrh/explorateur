@@ -11,6 +11,8 @@ mod index;
 mod ops;
 mod places;
 mod recents;
+#[cfg(windows)]
+mod shellwin;
 mod sizes;
 mod sysicons;
 mod spacemap;
@@ -59,6 +61,9 @@ struct Runner {
     instance: Option<socle::instance::Instance>,
     /// 1re image affichée (voir `socle::update::confirm_started`).
     started: bool,
+    /// Fenêtre inscrite auprès du Shell (« Afficher dans le dossier »), si explorateur par défaut.
+    #[cfg(windows)]
+    shellwin: Option<shellwin::ShellWin>,
 }
 
 impl Runner {
@@ -96,6 +101,33 @@ impl Runner {
         if !self.started {
             self.started = true;
             socle::update::confirm_started();
+        }
+
+        // Explorateur par défaut : la fenêtre s'annonce au Shell avec le dossier de l'onglet actif,
+        // pour que « Afficher dans le dossier » (SHOpenFolderAndSelectItems) la trouve (issue #2).
+        // Jamais en mode test ; l'inscription elle-même tourne sur un thread.
+        #[cfg(windows)]
+        if app.is_default && !socle::testmode::enabled() {
+            use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if self.shellwin.is_none() {
+                if let Ok(h) = gfx.window.window_handle() {
+                    if let RawWindowHandle::Win32(w) = h.as_raw() {
+                        let (tx, ctx) = (app.inbox_tx.clone(), self.ctx.clone());
+                        self.shellwin = Some(shellwin::ShellWin::start(
+                            w.hwnd.get(),
+                            std::sync::Arc::new(move |p: std::path::PathBuf| {
+                                let _ = tx.send(p.to_string_lossy().into_owned());
+                                ctx.request_repaint();
+                            }),
+                        ));
+                    }
+                }
+            }
+            if let Some(sw) = self.shellwin.as_mut() {
+                sw.set_folder(&app.tab().path);
+            }
+        } else {
+            self.shellwin = None; // (retire l'inscription si le réglage vient d'être désactivé)
         }
 
         // Glisser des fichiers vers le Bureau, Discord, etc. (glisser-déposer OLE de Windows)
@@ -266,6 +298,10 @@ impl ApplicationHandler<UserEvent> for Runner {
 
     fn exiting(&mut self, _el: &ActiveEventLoop) {
         self.save();
+        #[cfg(windows)]
+        {
+            self.shellwin = None;
+        }
     }
 }
 
@@ -299,7 +335,8 @@ fn main() {
     // Relancé par une mise à jour : l'ancienne instance est en train de se fermer.
     // Relancé par une mise à jour : le socle ≥ 0.1.4 gère l'ancienne instance qui se ferme.
     let after_update = socle::update::is_after_update();
-    // Déjà ouvert ? Le dossier part à la fenêtre existante (nouvel onglet) et on s'arrête.
+    // Déjà ouvert ? Le dossier (ou un fichier, montré dans son dossier) part à la fenêtre existante
+    // (nouvel onglet) et on s'arrête.
     // Secours : remettre l'Explorateur Windows par défaut, sans ouvrir de fenêtre.
     if std::env::args().any(|a| a == "--retablir-explorateur") {
         winx::default_explorer::disable();
@@ -311,7 +348,7 @@ fn main() {
         .filter(|a| !a.starts_with("--"))
         .map(|a| a.trim_end_matches('"').to_string())
         .take(1)
-        .filter(|a| std::path::Path::new(a).is_dir())
+        .filter(|a| std::path::Path::new(a).exists())
         .collect();
     // (après une mise à jour, la nouvelle fenêtre démarre même si l'ancienne tient encore le mutex)
     let mut instance = None;
@@ -328,7 +365,7 @@ fn main() {
     ctx.set_request_repaint_callback(move |info| {
         let _ = p2.send_event(UserEvent::RepaintAt(Instant::now() + info.delay));
     });
-    let mut runner = Runner { ctx, proxy, gfx: None, app: None, settings: Some(app::Settings::load()), next_repaint: None, instance, started: false };
+    let mut runner = Runner { ctx, proxy, gfx: None, app: None, settings: Some(app::Settings::load()), next_repaint: None, instance, started: false, #[cfg(windows)] shellwin: None };
     let _ = event_loop.run_app(&mut runner);
     let _ = &runner.proxy;
 }

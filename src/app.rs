@@ -715,7 +715,10 @@ impl App {
             ctx: ctx.clone(),
         };
 
-        let arg = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
+        let arg = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.exists());
+        // Un fichier : ouvrir son dossier et le sélectionner.
+        let show = arg.as_ref().filter(|p| p.is_file()).cloned();
+        let arg = arg.and_then(|p| if p.is_file() { p.parent().map(PathBuf::from) } else { Some(p) });
         let mut start: Vec<PathBuf> = app.s.tabs.iter().filter(|p| p.is_dir() || crate::recents::is_recents(p)).cloned().collect();
         if let Some(a) = arg {
             start = vec![a];
@@ -728,6 +731,9 @@ impl App {
             app.add_tab(p);
         }
         app.active = app.s.active.min(app.tabs.len() - 1);
+        if let Some(f) = show {
+            app.apply(Action::ShowInFolder(f));
+        }
         if app.s.global_index {
             app.index = Some(crate::index::Index::start(&ctx));
             app.start_recents();
@@ -1655,10 +1661,20 @@ impl App {
         while let Ok(req) = self.inbox_rx.try_recv() {
             // (un disque peut arriver en « C:" » depuis une ancienne inscription du registre)
             let p = PathBuf::from(req.trim().trim_end_matches('"'));
+            self.bring_front = true;
+            // Un fichier (« Afficher dans le dossier » via le Shell, ou passé à une 2ᵉ instance) :
+            // son dossier, dans l'onglet actif s'il le montre déjà, sinon dans un nouvel onglet.
+            if p.is_file() {
+                if let Some(parent) = p.parent().filter(|d| !d.as_os_str().eq_ignore_ascii_case(self.tab().path.as_os_str())) {
+                    let i = self.add_tab(parent.to_path_buf());
+                    self.active = i;
+                }
+                self.apply(Action::ShowInFolder(p));
+                continue;
+            }
             let p = if p.is_dir() { p } else { dirs::home_dir().unwrap_or_else(|| PathBuf::from("C:\\")) };
             let i = self.add_tab(p);
             self.active = i;
-            self.bring_front = true;
         }
         self.thumbs.poll(&self.ctx);
         self.sysicons.poll(&self.ctx);
