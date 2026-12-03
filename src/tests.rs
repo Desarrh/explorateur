@@ -1367,6 +1367,12 @@ fn synchro_bout_en_bout() {
     // A voit la demande de B et l'accepte.
     wait("demande de B", 60, &|| snapshot(&a).map(|s| s.pending.iter().any(|p| p.id == idb)).unwrap_or(false));
     share(&a, &fid, &idb, "B").unwrap();
+    // Réglages de débit : posés à la création, et rattrapés par `tune` pour l'existant.
+    let cfg_b = b.get("/rest/config").unwrap();
+    assert_eq!(cfg_b["folders"][0]["pullerMaxPendingKiB"].as_u64(), Some(PULL_PENDING_KIB));
+    let _ = a.send("PATCH", &format!("/rest/config/devices/{}", enc(&idb)), &serde_json::json!({ "numConnections": 0 }));
+    tune(&a).unwrap();
+    assert_eq!(a.get(&format!("/rest/config/devices/{}", enc(&idb))).unwrap()["numConnections"].as_u64(), Some(CONNECTIONS));
     wait("fichier arrivé chez B", 90, &|| std::fs::read(fb.join("base.db")).ok().as_deref() == Some(b"v1"));
     // B modifie : A reçoit la nouvelle version et garde l'ancienne.
     std::fs::write(fb.join("base.db"), b"v2 plus longue").unwrap();

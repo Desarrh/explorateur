@@ -1,7 +1,7 @@
 # Explorateur — stack technique (document de référence)
 
 Doc de référence du projet. La présentation publique (en anglais, avec les performances) est dans [README.md](README.md).
-Tout ce qui suit est relevé dans le code de `main` (version 0.3.3). Rapports de relecture (EGM) dans `egm/`,
+Tout ce qui suit est relevé dans le code de `main` (version 0.3.4). Rapports de relecture (EGM) dans `egm/`,
 hors dépôt.
 
 ## 1. But et direction
@@ -324,7 +324,8 @@ les commits. Dépôt public `Desarrh/explorateur`.
 - **Synchro de dossiers entre PC** (« un OneDrive maison », menu ⋯) : Syncthing piloté (`synchro.rs`), toujours en
   marche (survit à la fermeture, redémarre seul, relancé à l'ouverture de session et par l'explorateur s'il est
   arrêté, se met à jour seul). Config créée avec statistiques d'usage refusées, rapports de plantage coupés,
-  conflits jamais supprimés (`maxConflicts -1`), API sur 127.0.0.1 à un port libre. Par dossier : versions
+  conflits jamais supprimés (`maxConflicts -1`), API sur 127.0.0.1 à un port libre. Débit : 256 Mo demandés d'avance par dossier
+  (`pullerMaxPendingKiB`) et 4 connexions TCP par appareil (`numConnections`), rattrapés par `synchro::tune` au démarrage. Par dossier : versions
   échelonnées 1 an (`staggered`, `maxAge` 31 536 000 s). Barre latérale « Synchro » (état, reste à transférer, PC
   connectés, conflits) ; clic droit « Synchroniser ce dossier… » (refusé pour un disque entier, un dossier système
   ou un dossier qui en contient / est dans un autre) ; sous-menu Synchro : inviter (code `EXPLO1-…` base64url de

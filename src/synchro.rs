@@ -32,6 +32,10 @@ const NEW_GROUP: u32 = 0x0000_0200;
 pub const MAX_AGE_S: u64 = 365 * 24 * 3600;
 /// Durée de validité d'une invitation.
 pub const INVITE_SECS: i64 = 24 * 3600;
+/// Débit sur Internet : données demandées d'avance par dossier (le PC qui reçoit tire les blocs ;
+/// 32 Mo par défaut bride les liaisons lointaines) et connexions TCP en parallèle par appareil.
+pub const PULL_PENDING_KIB: u64 = 256 * 1024;
+pub const CONNECTIONS: u64 = 4;
 /// Préfixe des codes d'invitation.
 const INVITE_PREFIX: &str = "EXPLO1-";
 
@@ -357,6 +361,25 @@ pub fn ensure_running(dir: &Path, net: Net) -> Result<Api, String> {
     Err("Syncthing ne répond pas après 20 s".into())
 }
 
+/// Réglages de débit appliqués aussi aux dossiers et appareils créés avant eux (sans effet s'ils y sont).
+pub fn tune(api: &Api) -> Result<(), String> {
+    let cfg = api.get("/rest/config")?;
+    let me = api.get("/rest/system/status")?["myID"].as_str().unwrap_or("").to_string();
+    for f in cfg["folders"].as_array().into_iter().flatten() {
+        if f["pullerMaxPendingKiB"].as_u64().unwrap_or(0) < PULL_PENDING_KIB {
+            let id = f["id"].as_str().unwrap_or("");
+            api.send("PATCH", &format!("/rest/config/folders/{}", enc(id)), &json!({ "pullerMaxPendingKiB": PULL_PENDING_KIB }))?;
+        }
+    }
+    for d in cfg["devices"].as_array().into_iter().flatten() {
+        let id = d["deviceID"].as_str().unwrap_or("");
+        if id != me && d["numConnections"].as_u64().unwrap_or(0) < CONNECTIONS {
+            api.send("PATCH", &format!("/rest/config/devices/{}", enc(id)), &json!({ "numConnections": CONNECTIONS }))?;
+        }
+    }
+    Ok(())
+}
+
 pub fn shutdown(api: &Api) {
     let _ = api.call("POST", "/rest/system/shutdown", None, Duration::from_secs(3));
 }
@@ -548,6 +571,7 @@ fn folder_body(api: &Api, id: &str, label: &str, path: &Path, others: &[String])
     f["label"] = json!(label);
     f["path"] = json!(path.to_string_lossy());
     f["maxConflicts"] = json!(-1);
+    f["pullerMaxPendingKiB"] = json!(PULL_PENDING_KIB);
     // Versions échelonnées : toutes les 30 s la 1re heure, 1 par heure le 1er jour, 1 par jour le
     // 1er mois, 1 par semaine jusqu'à 1 an.
     f["versioning"] = json!({"type": "staggered", "params": {"maxAge": MAX_AGE_S.to_string()}, "cleanupIntervalS": 3600});
@@ -579,6 +603,7 @@ fn add_device(api: &Api, id: &str, name: &str, addresses: &[String]) -> Result<(
     let mut d = api.get("/rest/config/defaults/device")?;
     d["deviceID"] = json!(id);
     d["name"] = json!(name);
+    d["numConnections"] = json!(CONNECTIONS);
     if !addresses.is_empty() {
         d["addresses"] = json!(addresses);
     }
@@ -1024,6 +1049,7 @@ fn watch(dir: &Path, net: Net, tx: &Sender<Msg>, stop: &AtomicBool, ctx: &egui::
             return;
         }
     };
+    let _ = tune(&api);
     send(Msg::Ready);
     let mut since = 0u64;
     let mut fails = 0u32;
