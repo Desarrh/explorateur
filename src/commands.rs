@@ -60,6 +60,8 @@ impl App {
             c("synchro", if self.s.sync { "Couper la synchro de dossiers" } else { "Activer la synchro de dossiers entre PC" }, "Synchro", "", Icon::Refresh),
             c("synchro-dossier", "Synchroniser ce dossier", "Synchro", "", Icon::Refresh).enabled(self.s.sync),
             c("synchro-rejoindre", "Rejoindre un dossier avec une invitation", "Synchro", "", Icon::Download).enabled(self.s.sync),
+            c("envoyer-lien", "Envoyer la sélection par lien", "Partage", "", Icon::Link).enabled(!self.tab().selection().is_empty()),
+            c("mes-liens", "Mes liens d’envoi", "Partage", "", Icon::Link),
             c("maj", "Vérifier les mises à jour", "Outils", "", Icon::Download),
             c("aide", "Raccourcis clavier", "Outils", "F1", Icon::Keyboard),
             c("palette", "Palette de commandes", "Outils", "Ctrl+K", Icon::Command),
@@ -166,6 +168,8 @@ impl App {
             }
             "synchro-dossier" => Action::Sync(crate::synchro_ui::SyncAct::AddFolder(cur)),
             "synchro-rejoindre" => Action::Sync(crate::synchro_ui::SyncAct::Join),
+            "envoyer-lien" => Action::Share(crate::partage_ui::ShareAct::New(sel)),
+            "mes-liens" => Action::Share(crate::partage_ui::ShareAct::List),
             "maj" => Action::CheckUpdate,
             "aide" => {
                 self.show_help = true;

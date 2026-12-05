@@ -346,6 +346,7 @@ pub enum Action {
     Forward,
     ShowInFolder(PathBuf),
     Sync(crate::synchro_ui::SyncAct),
+    Share(crate::partage_ui::ShareAct),
     /// Corbeille pour des chemins précis (carte de l'espace).
     TrashPaths(Vec<PathBuf>),
     SelectAll,
@@ -533,6 +534,8 @@ pub struct App {
     pub is_default: bool,
     /// Synchro de dossiers (Syncthing piloté).
     pub sync: crate::synchro_ui::SyncState,
+    /// Envoi par lien.
+    pub share: crate::partage_ui::ShareState,
 }
 
 /// Nom de l'app pour le socle (dossiers %APPDATA% / %LOCALAPPDATA%, tube, mutex).
@@ -663,6 +666,7 @@ impl App {
             #[cfg(not(windows))]
             is_default: false,
             sync: Default::default(),
+            share: Default::default(),
             watch_ok: watcher.is_some(),
             s,
             pal,
@@ -1686,6 +1690,7 @@ impl App {
         self.tick_bursts();
         self.tick_recents();
         self.tick_sync();
+        self.tick_share();
         self.sync_watches();
         while let Ok(d) = self.drives_rx.try_recv() {
             self.drives = d;
@@ -2343,6 +2348,7 @@ impl App {
                 }
             }
             Action::Sync(a) => self.sync_apply(a),
+            Action::Share(a) => self.share_apply(a),
             Action::ShowInFolder(p) => {
                 if let Some(parent) = p.parent() {
                     let parent = parent.to_path_buf();

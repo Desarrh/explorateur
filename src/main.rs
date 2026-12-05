@@ -9,6 +9,8 @@ mod fsx;
 mod git;
 mod index;
 mod ops;
+mod partage;
+mod partage_ui;
 mod places;
 mod recents;
 #[cfg(windows)]
@@ -321,6 +323,11 @@ fn main() {
     // image, l'ancienne est remise en place et relancée (et la version ratée n'est plus proposée).
     // Ouverture de session (clé « Exécuter ») : relance la synchro si elle est activée, sans
     // fenêtre, puis s'arrête. Avant la mise à jour à l'essai : ce lancement n'est pas un démarrage.
+    // Serveur des liens d'envoi, sans fenêtre (lancé par l'explorateur ou à l'ouverture de session).
+    if std::env::args().any(|a| a == "--partage") {
+        partage::run_background();
+        return;
+    }
     if std::env::args().any(|a| a == "--synchro") {
         if app::Settings::load().sync {
             let _ = synchro::ensure_running(&synchro::dir(), synchro::Net::Internet);

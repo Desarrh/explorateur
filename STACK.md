@@ -1,7 +1,7 @@
 # Explorateur — stack technique (document de référence)
 
 Doc de référence du projet. La présentation publique (en anglais, avec les performances) est dans [README.md](README.md).
-Tout ce qui suit est relevé dans le code de `main` (version 0.3.7). Rapports de relecture (EGM) dans `egm/`,
+Tout ce qui suit est relevé dans le code de `main` (version 0.3.8). Rapports de relecture (EGM) dans `egm/`,
 hors dépôt.
 
 ## 1. But et direction
@@ -73,6 +73,8 @@ Profil release : `lto = "thin"`, `codegen-units = 4`, `strip = true`. En dev, d�
 | `src/synchro.rs` | Synchro de dossiers : installation de Syncthing, config, démarrage, client HTTP/1.0 de l'API locale, invitations, versions (« remonter le temps »), conflits, clé « Exécuter », fil de suivi (`Hub`) |
 | `src/synchro_ui.rs` | Interface de la synchro : section de la barre latérale, menus, fenêtres, pastilles, auteur dans l'aperçu (`SyncState`, `SyncAct`) |
 | `src/shellwin.rs` | Fenêtre inscrite dans `IShellWindows` (explorateur par défaut) : « Afficher dans le dossier » des autres applis (`SHOpenFolderAndSelectItems`) |
+| `src/partage.rs` | Envoi par lien : liens (`liens.json`), serveur HTTP/1.1 minimal (page, téléchargement avec reprise `Range`, mot de passe), tunnel Cloudflare rapide (`cloudflared`), processus de fond `--partage` |
+| `src/partage_ui.rs` | Fenêtres « Envoyer par lien » et « Mes liens », QR code (`qrcode`, aussi pour appairer un téléphone Android) |
 | `src/viewer.rs` | Lien avec le lecteur universel (ouvrir, aperçu via `--apercu`, `--formats`, `--convert`) |
 | `src/tests.rs` | Tests unitaires (`cargo test --release`) + 3 benchmarks et 4 captures sans fenêtre, ignorés par défaut (`bench_affichage` : 10 000 fichiers) |
 
@@ -321,6 +323,19 @@ les commits. Dépôt public `Desarrh/explorateur`.
 - Explorateur par défaut (Win+E, dossiers), instance unique, thème clair/sombre, réglages persistants.
 - Lecteur universel : ouvrir les médias, « Convertir en » ; « Ouvrir Claude Code ici » dans l'app Claude.
 - Mise à jour automatique depuis GitHub, journal de plantage, icône et nom dans le Gestionnaire des tâches.
+- **Envoi par lien** (façon SwissTransfer, clic droit « Envoyer par lien… », ⋯ « Mes liens d'envoi », Ctrl+K) : lien
+  `https://….trycloudflare.com/t/<jeton 128 bits>`, 24 h par défaut (7 j, 30 j, sans limite), mot de passe facultatif
+  (SHA-256 jeton|mot de passe ; témoin HttpOnly SameSite=Strict ; 1 s d'attente par essai raté), QR code. Serveur de
+  fond `Explorateur.exe --partage` (sans fenêtre, 127.0.0.1 : **aucune demande du pare-feu**), lancé à la création d'un
+  lien, inscrit dans « Exécuter » (`Explorateur partage`, jamais depuis `target\`) tant qu'il reste des liens, arrêté
+  seul (avec son tunnel) quand il n'y en a plus. Tunnel : `cloudflared.exe` (v2026.12.0, 55,6 Mo) téléchargé depuis
+  `github.com/cloudflare/cloudflared` (SHA-256), `tunnel --no-autoupdate --url`, adresse lue dans son journal, relancé
+  s'il tombe. Fichiers servis par numéro (jamais un chemin venu de l'adresse), dossiers listés (10 000 fichiers au
+  plus, liens et jonctions ignorés), en-têtes CSP / nosniff / no-referrer / no-store / noindex, page en français
+  (thèmes clair et sombre), mauvais jeton : 300 ms d'attente. Compteurs dans `compteurs.json` (écrits par le serveur).
+  Fichiers : `%LOCALAPPDATA%\Explorateur\partage\` (`liens.json`, `compteurs.json`, `etat.json`, `cloudflared.exe`).
+- **Téléphone Android** : fenêtre Appareils → QR code du code de ce PC pour Syncthing-Fork, et demandes en attente
+  acceptables par dossier.
 - **Synchro de dossiers entre PC** (« un OneDrive maison », menu ⋯) : Syncthing piloté (`synchro.rs`), toujours en
   marche (survit à la fermeture, redémarre seul, relancé à l'ouverture de session et par l'explorateur s'il est
   arrêté, se met à jour seul). Config créée avec statistiques d'usage refusées, rapports de plantage coupés,
@@ -428,6 +443,9 @@ ce qui concerne l'explorateur.
   conflits cherchés à la fin de chaque synchro (200 000 entrées au plus) ; la demande d'accès d'un invité n'apparaît
   que si l'explorateur est ouvert chez celui qui invite ; au 1er lancement réel, Windows demande d'autoriser
   `syncthing.exe` sur le réseau ; le NAS (Syncthing déjà installé) se règle une fois pour accepter seul les dossiers.
+- Envoi par lien : l'adresse change si le PC redémarre (tunnel rapide sans compte) ; Cloudflare voit passer le
+  fichier ; le serveur doit tourner (PC allumé) ; pas de zip « tout télécharger » ; service Cloudflare « pour
+  essais », sans garantie.
 - Couleurs : liées au chemin. Un renommage ou un déplacement fait par un autre programme les perd (elles restent
   enregistrées sans servir) ; une suppression définitive faite par l'explorateur les retire, la corbeille les garde
   (on peut restaurer).

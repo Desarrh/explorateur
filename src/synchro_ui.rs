@@ -557,6 +557,25 @@ impl App {
                         }
                     });
                     ui.add_space(4.0);
+                    // Demandes en attente (téléphone qui vient de scanner le code, PC sans invitation).
+                    for r in snap.pending.iter() {
+                        ui.horizontal(|ui| {
+                            let n = if r.name.is_empty() { r.id.chars().take(7).collect() } else { r.name.clone() };
+                            ui.label(RichText::new(format!("« {n} » demande l’accès")).color(p.live)).on_hover_text(&r.id);
+                            if ui.button("Accepter pour ce dossier").clicked() {
+                                if let Some(hub) = &self.sync.hub {
+                                    let (fid, id, n2) = (folder.clone(), r.id.clone(), n.clone());
+                                    hub.run(&hub_ctx, move |api| synchro::share(api, &fid, &id, &n2).map(|_| format!("{n2} a maintenant accès à ce dossier")));
+                                }
+                            }
+                        });
+                    }
+                    ui.collapsing("Ajouter un téléphone Android", |ui| {
+                        ui.label("1. Installe l’appli gratuite « Syncthing-Fork » (F-Droid ou GitHub).");
+                        ui.label("2. Dans l’appli : Appareils → + → icône QR, et scanne ce code.");
+                        ui.label("3. Ici, accepte sa demande, puis partage-lui ce dossier. Dans l’appli, autorise l’arrière-plan (batterie) une fois : ensuite tout est automatique.");
+                        crate::partage_ui::draw_qr(ui, &snap.my_id, 170.0);
+                    });
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("Code de ce PC :").color(p.muted));
                         ui.label(RichText::new(snap.my_id.chars().take(15).collect::<String>() + "…").monospace().size(12.0));

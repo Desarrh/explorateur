@@ -52,6 +52,7 @@ impl App {
         self.draw_drag_ghost(ui);
         self.draw_confirm(ui);
         self.draw_sync_windows(ui);
+        self.draw_share_windows(ui);
         self.draw_name_prompt(ui);
         self.draw_palette_and_help(ui);
         self.draw_batch(ui);
@@ -299,6 +300,10 @@ impl App {
                 }
             }
             self.sync_more_menu(ui);
+            if ui.button("Mes liens d’envoi…").clicked() {
+                self.actions.push(Action::Share(crate::partage_ui::ShareAct::List));
+                ui.close();
+            }
             ui.separator();
             if ui.button("Nouveau dossier (Ctrl+Maj+N)").clicked() {
                 self.actions.push(Action::NewFolder);
@@ -1067,6 +1072,7 @@ impl App {
                 self.quick_menu(ui, &e.path, acts);
             }
             self.sync_menu(ui, &e.path, e.is_dir, acts);
+            self.share_menu(ui, &targets, acts);
             if ui.button("Afficher dans l’Explorateur Windows").clicked() {
                 acts.push(Action::Reveal(e.path.clone()));
                 ui.close();

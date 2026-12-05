@@ -143,6 +143,15 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
 - Without Syncthing (not installed, stopped, crashed) the explorer works as usual. Usage reporting and crash
   reports are turned off. Details: [docs/SYNCHRO-FAISABILITE.md](docs/SYNCHRO-FAISABILITE.md) (French).
 
+**Send by link** (SwissTransfer-style, right-click → *Envoyer par lien…*)
+- Anyone gets the files with a plain browser while your PC is on, even with the explorer closed: a small built-in
+  server (localhost only, no firewall prompt) behind a Cloudflare quick tunnel (no account, `cloudflared` downloaded
+  once from its GitHub releases, SHA-256 checked). Links last 24 h by default (7 days, 30 days or no limit), optional
+  password, resumable downloads, download counter, QR code, *Mes liens d'envoi* to copy or stop a link.
+- The address changes if the PC restarts, and Cloudflare sees the files pass (like SwissTransfer): for confidential
+  data, use folder sync. Details: [docs/PARTAGE-FAISABILITE.md](docs/PARTAGE-FAISABILITE.md) (French).
+- Android phones join the folder sync by scanning a QR code with Syncthing-Fork (*Appareils* window).
+
 **Windows integration**
 - Can become the default file explorer (`⋯` menu): <kbd>Win</kbd>+<kbd>E</kbd> and folders opened from the desktop
   or other apps open here, as a new tab of the running window. Only per-user registry keys, fully reversible.
@@ -195,6 +204,8 @@ Shared code (theme, icons, widgets, image decoders, settings, single instance, s
 | `src/sysicons.rs` | Windows icons (background loading, per-type cache) |
 | `src/synchro.rs` | Folder sync: Syncthing download, start, local REST API, invites, versions, conflicts |
 | `src/synchro_ui.rs` | Folder sync interface (sidebar, menus, windows, badges) |
+| `src/partage.rs` | Send by link: links, minimal HTTP server, Cloudflare quick tunnel, background process |
+| `src/partage_ui.rs` | Send-by-link windows, QR codes |
 | `src/winx.rs` | Windows clipboard, drag out, shell menu, default explorer |
 | `src/shellwin.rs` | Shell window registration (*Show in folder* from other apps) |
 | `src/fsx.rs` | Directory reading, file types, the one list of noisy folders |

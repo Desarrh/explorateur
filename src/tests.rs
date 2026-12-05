@@ -1568,3 +1568,118 @@ fn synchro_deplacer_avec_raccourci() {
     let _ = std::fs::remove_dir(&src); // la jonction seule
     let _ = std::fs::remove_dir_all(&d);
 }
+
+// ---------- Envoi par lien ----------
+
+fn http(port: u16, req: &str) -> (String, String, Vec<u8>) {
+    use std::io::{Read, Write};
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.write_all(req.as_bytes()).unwrap();
+    let mut buf = Vec::new();
+    s.read_to_end(&mut buf).unwrap();
+    let end = buf.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let head = String::from_utf8_lossy(&buf[..end]).into_owned();
+    let status = head.lines().next().unwrap_or("").to_string();
+    (status, head, buf[end + 4..].to_vec())
+}
+
+#[test]
+fn partage_petits_outils() {
+    use crate::partage::{disposition, find_tunnel_url, parse_cloudflared_release, parse_range, token};
+    assert_eq!(parse_range("bytes=0-", 10), Some((0, 9)));
+    assert_eq!(parse_range("bytes=4-6", 10), Some((4, 6)));
+    assert_eq!(parse_range("bytes=4-99", 10), Some((4, 9)));
+    assert_eq!(parse_range("bytes=-3", 10), Some((7, 9)));
+    assert_eq!(parse_range("bytes=10-", 10), None);
+    assert_eq!(parse_range("octets=1-2", 10), None);
+    assert_eq!(disposition("résultat \"final\".csv"), "attachment; filename=\"r_sultat _final_.csv\"; filename*=UTF-8''r%C3%A9sultat%20%22final%22.csv");
+    assert_eq!(find_tunnel_url("2026 INF |  https://calm-river-12ab.trycloudflare.com   |").as_deref(), Some("https://calm-river-12ab.trycloudflare.com"));
+    assert!(find_tunnel_url("Requesting new quick Tunnel on trycloudflare.com... https://api.trycloudflare.com").is_none());
+    let (a, b) = (token(), token());
+    assert!(a.len() == 32 && a != b && a.bytes().all(|c| c.is_ascii_hexdigit()));
+    let v: serde_json::Value = serde_json::from_str(r#"{"assets":[{"name":"cloudflared-windows-amd64.exe","browser_download_url":"https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-windows-amd64.exe","digest":"sha256:D0E5"}]}"#).unwrap();
+    assert!(parse_cloudflared_release(&v).is_err(), "empreinte invalide refusée");
+    let ok = v.to_string().replace("sha256:D0E5", &format!("sha256:{}", "a".repeat(64)));
+    assert_eq!(parse_cloudflared_release(&serde_json::from_str(&ok).unwrap()).unwrap().1, "a".repeat(64));
+    let evil = ok.replace("https://github.com/cloudflare/", "https://exemple.com/");
+    assert!(parse_cloudflared_release(&serde_json::from_str(&evil).unwrap()).is_err());
+}
+
+#[test]
+fn partage_serveur() {
+    use crate::partage::{Share, counts, files, save, serve};
+    let d = tmpdir("partage");
+    let data = d.join("donnees");
+    std::fs::create_dir_all(data.join("sous")).unwrap();
+    std::fs::write(data.join("a & b.txt"), "0123456789").unwrap();
+    std::fs::write(data.join("sous").join("c.bin"), "cc").unwrap();
+    let ailleurs = d.join("ailleurs");
+    std::fs::create_dir_all(&ailleurs).unwrap();
+    std::fs::write(ailleurs.join("secret.txt"), "non").unwrap();
+    crate::synchro::junction(&data.join("raccourci"), &ailleurs).unwrap();
+    let store = d.join("store");
+    let now = chrono::Utc::now().timestamp();
+    let open = Share { token: "a".repeat(32), name: "Données".into(), paths: vec![data.clone()], created: now, expires: Some(now + 3600), password: None };
+    let mut locked = Share { token: "b".repeat(32), name: "Privé".into(), paths: vec![data.join("a & b.txt")], created: now, expires: None, password: None };
+    locked.set_password("bon mot");
+    let old = Share { token: "c".repeat(32), name: "Vieux".into(), paths: vec![data.clone()], created: now, expires: Some(now + 1), password: None };
+    save(&store, &[open.clone(), locked.clone(), old.clone()]).unwrap();
+    assert_eq!(files(&open).iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), vec!["donnees/a & b.txt", "donnees/sous/c.bin"], "jonction ignorée");
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let s2 = store.clone();
+    std::thread::spawn(move || serve(l, s2));
+    let get = |p: &str, extra: &str| http(port, &format!("GET {p} HTTP/1.1\r\nHost: x\r\n{extra}\r\n"));
+    assert_eq!(get("/sante", "").2, b"explorateur-partage");
+    let (st, head, body) = get(&format!("/t/{}", open.token), "");
+    let page = String::from_utf8_lossy(&body);
+    assert!(st.contains("200") && page.contains("a &amp; b.txt") && page.contains("2 fichier(s)"), "{page}");
+    assert!(head.contains("Content-Security-Policy") && head.contains("no-referrer"));
+    let (st, head, body) = get(&format!("/t/{}/f/0", open.token), "");
+    assert!(st.contains("200") && body == b"0123456789" && head.contains("filename*=UTF-8''a%20%26%20b.txt"));
+    // Reprise
+    let (st, head, body) = get(&format!("/t/{}/f/0", open.token), "Range: bytes=6-\r\n");
+    assert!(st.contains("206") && body == b"6789" && head.contains("Content-Range: bytes 6-9/10"));
+    assert!(get(&format!("/t/{}/f/0", open.token), "Range: bytes=50-\r\n").0.contains("416"));
+    // Hors du partage : rien.
+    for bad in [format!("/t/{}/f/9", open.token), format!("/t/{}/f/../../ailleurs/secret.txt", open.token), "/t/inconnu".into(), format!("/t/{}", old.token), "/".into()] {
+        std::thread::sleep(std::time::Duration::from_millis(1100 * (bad.contains(&old.token) as u64)));
+        assert!(get(&bad, "").0.contains("404"), "{bad}");
+    }
+    // Mot de passe
+    let (st, _, body) = get(&format!("/t/{}/f/0", locked.token), "");
+    assert!(st.contains("200") && String::from_utf8_lossy(&body).contains("mot de passe"), "formulaire, pas le fichier");
+    let post = |pw: &str| http(port, &format!("POST /t/{} HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\nmdp={pw}", locked.token, 4 + pw.len()));
+    assert!(post("faux").0.contains("403"));
+    let (st, head, _) = post("bon+mot");
+    assert!(st.contains("303"), "{st}");
+    let cookie = head.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).unwrap().split(';').next().unwrap().to_string();
+    let (st, _, body) = get(&format!("/t/{}/f/0", locked.token), &format!("Cookie: {cookie}\r\n"));
+    assert!(st.contains("200") && body == b"0123456789");
+    assert_eq!(counts(&store).get(&open.token), Some(&1), "un téléchargement complet compté (la reprise non)");
+    let _ = std::fs::remove_dir(data.join("raccourci"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// `CAPTURE_DIR=<dossier> cargo test --release capture_partage -- --ignored`
+#[test]
+#[ignore]
+fn capture_partage() {
+    use crate::partage_ui::{ShareWin, Step};
+    let outdir = PathBuf::from(std::env::var("CAPTURE_DIR").unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()));
+    let d = tmpdir("capture-partage");
+    for (name, step) in [("partage-formulaire", 0), ("partage-lien", 1)] {
+        let s = crate::app::Settings { tabs: vec![d.clone()], global_index: false, auto_update: false, ..Default::default() };
+        capture_png(&outdir.join(format!("{name}.png")), s, 1100, 700, move |app, n| {
+            if n == 0 {
+                app.share.win = Some(ShareWin::New {
+                    paths: vec![],
+                    name: "audit-mairie.sqlite".into(),
+                    hours: 24,
+                    password: String::new(),
+                    step: if step == 0 { Step::Form } else { Step::Link("https://machinery-blake-algorithms-tower.trycloudflare.com/t/e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0".into()) },
+                });
+            }
+        }, |_| true);
+    }
+}
