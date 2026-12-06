@@ -4,7 +4,7 @@ version = "0.3.8"
 edition = "2024"
 rust-version = "1.95"
 description = "Fast, lightweight file explorer for Windows with live updates"
-license = "MIT"
+license = "GPL-3.0-or-later"
 repository = "https://github.com/Desarrh/explorateur"
 
 [dependencies]

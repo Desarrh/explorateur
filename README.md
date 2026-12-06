@@ -226,4 +226,4 @@ Shared code (theme, icons, widgets, image decoders, settings, single instance, s
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+GPL-3.0-or-later — see [LICENSE](LICENSE).
