@@ -1,0 +1,206 @@
+# --- Synchro (synchro.rs, synchro_ui.rs) ---
+
+# Installation et pilotage de Syncthing (erreurs, souvent après « Arrêtée : »)
+réponse GitHub illisible = couldn't read GitHub's response
+aucune release de Syncthing = no Syncthing release found
+pas de version Windows dans la release de Syncthing = the Syncthing release has no Windows version
+adresse refusée : {url} = URL rejected: {url}
+release sans empreinte SHA-256 : refusée = the release has no SHA-256 checksum, so it was rejected
+le zip de Syncthing ne contient pas un exe valide = the Syncthing zip doesn't contain a valid .exe
+syncthing.exe absent du zip = syncthing.exe wasn't found in the zip
+pas de connexion à GitHub = couldn't connect to GitHub
+téléchargement de Syncthing échoué = Syncthing download failed
+empreinte SHA-256 différente : téléchargement refusé = SHA-256 checksum mismatch, so the download was rejected
+Syncthing ne démarre pas : {e} = Syncthing won't start: {e}
+Syncthing n'a pas créé sa config ({st}) = Syncthing didn't create its config ({st})
+réponse de Syncthing coupée = Syncthing's response was cut off
+réponse de Syncthing illisible = couldn't read Syncthing's response
+Syncthing ne répond pas = Syncthing isn't responding
+Syncthing : {e} = Syncthing: {e}
+Syncthing a refusé ({code}) : {msg} = Syncthing refused the request ({code}): {msg}
+config de Syncthing illisible = couldn't read Syncthing's config
+Syncthing ne répond pas après 20 s = Syncthing still isn't responding after 20 s
+version de développement : démarrage automatique non inscrit = development build: not set to start with Windows
+écriture du registre refusée = couldn't write to the registry
+le suivi de la synchro s'est arrêté = sync monitoring stopped
+la synchro n'est pas prête = sync isn't ready yet
+{nom} (ce PC) = {nom} (this PC)
+
+# Mode dépôt
+git introuvable = Git not found
+ce dossier n'est pas un dépôt Git lisible = this folder isn't a readable Git repo
+
+# Déplacer dans la synchro, conflits (noms de fichiers créés pour l'utilisateur)
+{chemin} : {e} = {chemin}: {e}
+{stem} (de ce PC){ext} = {stem} (from this PC){ext}
+{stem} (de ce PC) {n}{ext} = {stem} (from this PC) {n}{ext}
+{stem} (de {appareil}){ext} = {stem} (from {appareil}){ext}
+{stem} (de {appareil}) {n}{ext} = {stem} (from {appareil}) {n}{ext}
+raccourci (jonction) impossible à créer = couldn't create the shortcut (junction)
+ce n'est pas un dossier ordinaire (déjà un raccourci ?) = this isn't a regular folder (is it already a shortcut?)
+le dossier synchronisé doit être sur le même disque = the synced folder must be on the same drive
+l'un des dossiers contient l'autre = one of the folders contains the other
+{chemin} n'a pas pu être vidé : {e} = couldn't empty {chemin}: {e}
+déplacement impossible (un fichier est ouvert ?) : {e} = couldn't move the folder (is a file open?): {e}
+{e} : dossier remis à sa place = {e}: the folder was put back where it was
+{e} : les fichiers sont dans {chemin} = {e}: the files are in {chemin}
+
+# Appareils et invitations
+dossier inconnu = unknown folder
+code d'appareil invalide = invalid device ID
+dossier impossible à créer : {e} = couldn't create the folder: {e}
+ce dossier est déjà synchronisé sur ce PC = this folder is already synced on this PC
+ce n'est pas un code d'invitation de l'explorateur = this isn't an Explorateur invite code
+code d'invitation abîmé (copié en entier ?) = the invite code is damaged (did you copy all of it?)
+cette invitation a expiré : demande-en une nouvelle = this invite has expired, ask for a new one
+erreur = error
+
+# État des dossiers (barre latérale)
+Erreur : {e} = Error: {e}
+voir Syncthing = see Syncthing
+En pause = Paused
+Synchronisation… · {taille} restants = Syncing… · {taille} left
+Synchronisation… = Syncing…
+Prêt · invite quelqu’un = Ready · invite someone
+À jour ici · aucun autre PC connecté = Up to date here · no other PC connected
+À jour · {n} PC connecté|À jour · {n} PC connectés = Up to date · {n} PC connected|Up to date · {n} PCs connected
+Démarrage… = Starting…
+Installation de Syncthing (14 Mo, une seule fois)… = Installing Syncthing (14 MB, one time only)…
+Arrêtée : {e} = Stopped: {e}
+SYNCHRO = SYNC
+Clic droit sur un dossier → Synchroniser ce dossier = Right-click a folder → Sync this folder
+{n} conflit à régler|{n} conflits à régler = {n} conflict to resolve|{n} conflicts to resolve
+
+# Activation (menu ⋯) et toasts
+Synchro de dossiers entre PC = Folder sync between PCs
+Garde des dossiers à jour entre tes PC (et un NAS), chiffré, avec les versions précédentes. Tourne en arrière-plan et démarre avec Windows. Windows demandera une fois d’autoriser le réseau. = Keeps folders up to date across your PCs (and a NAS), encrypted, with previous versions. Runs in the background and starts with Windows. Windows will ask once to allow network access.
+Rejoindre un dossier avec une invitation… = Join a folder with an invite…
+Explorateur a été lancé depuis une autre app (conteneur) : relance-le depuis le menu Démarrer pour activer la synchro = Explorateur was started from another app (container). Restart it from the Start menu to turn on sync
+Synchro active, mais pas au démarrage de Windows : {e} = Sync is on, but it won't start with Windows: {e}
+Synchro coupée. Les fichiers restent en place ; la réactiver reprend là où elle en était. = Sync turned off. Your files stay where they are, and turning it back on picks up where it left off.
+Active d’abord la synchro (menu ⋯) = Turn on sync first (⋯ menu)
+Ce dossier ne peut pas être synchronisé (disque entier ou dossier système) = This folder can't be synced (whole drive or system folder)
+Ce dossier contient ou est dans un dossier déjà synchronisé = This folder contains, or is inside, a folder that's already synced
+« {nom} » est synchronisé. Clic droit dessus → Synchro → Inviter quelqu’un. = "{nom}" is now synced. Right-click it → Sync → Invite someone.
+« {nom} » n’est plus synchronisé = "{nom}" is no longer synced
+« {nom} » est de nouveau synchronisé = "{nom}" is synced again
+« {nom} » passe en premier = "{nom}" moved to the front of the queue
+Reçu de {appareil} : {nom} ({taille}) = Received from {appareil}: {nom} ({taille})
+{n} fichiers reçus de {appareil} ({taille}), dont {nom} = {n} files received from {appareil} ({taille}), including {nom}
+
+# Menu clic droit
+Synchro = Sync
+Pas synchronisé (suivi par Git) = Not synced (tracked by Git)
+Télécharger en priorité = Download first
+Ce fichier passe devant les autres. = Moves this file ahead of the others.
+Synchroniser de nouveau = Sync again
+Ne pas synchroniser = Don't sync
+Ce fichier ou dossier reste sur ce PC, mais n’est plus envoyé aux autres. = This file or folder stays on this PC but is no longer sent to the others.
+Déplacer dans la synchro = Move into sync
+Un raccourci reste ici : rien ne change pour les programmes qui y écrivent. = A shortcut stays here, so programs that write to it keep working as before.
+Dans « {nom} » = Into "{nom}"
+Synchroniser ce dossier… = Sync this folder…
+Le garder à jour entre tes PC, avec les versions précédentes. = Keep it up to date across your PCs, with previous versions.
+Inviter quelqu’un… = Invite someone…
+Appareils et accès… = Devices and access…
+Remonter le temps… = Go back in time…
+Conflits ({n})… = Conflicts ({n})…
+Conflits… = Conflicts…
+Arrêter de synchroniser = Stop syncing
+
+# Fenêtre « Inviter quelqu'un »
+Inviter quelqu’un = Invite someone
+Envoie ce code à la personne à inviter dans « {nom} ». Il est déjà copié. Il marche 24 h. = Send this code to the person you're inviting to "{nom}". It's already copied and works for 24 hours.
+De son côté : menu ⋯ → Synchro → « Rejoindre un dossier avec une invitation ». Tu devras ensuite accepter sa demande ici. = On their end: ⋯ menu → Sync → "Join a folder with an invite". You'll then need to accept their request here.
+Copier = Copy
+
+# Fenêtre « Rejoindre un dossier »
+Rejoindre un dossier = Join a folder
+Colle le code d’invitation reçu : = Paste the invite code you received:
+Dossier « {nom} » partagé par {appareil}. = Folder "{nom}" shared by {appareil}.
+Où le mettre sur ce PC ? = Where should it go on this PC?
+Rejoindre = Join
+Demande envoyée à {appareil}. Dès qu’il l’accepte, « {nom} » se remplit tout seul. = Request sent to {appareil}. As soon as it's accepted, "{nom}" fills up on its own.
+Annuler = Cancel
+
+# Fenêtre « Appareils »
+Appareils — {nom} = Devices — {nom}
+Aucun autre appareil pour l’instant. = No other devices yet.
+connecté = connected
+hors ligne = offline
+Retirer l’accès = Remove access
+{appareil} n’a plus accès à ce dossier = {appareil} no longer has access to this folder
+Invitation en attente (encore {heures} h) = Pending invite ({heures} h left)
+Annuler l’invitation = Cancel invite
+Ajouter un appareil par son code (NAS, PC sans l’explorateur) : = Add a device by its ID (NAS, PC without Explorateur):
+Ajouter = Add
+Appareil ajouté. Sur lui, accepte le dossier une fois (ou règle-le pour accepter tout seul). = Device added. On that device, accept the folder once (or set it to accept automatically).
+« {appareil} » demande l’accès = "{appareil}" is requesting access
+Accepter pour ce dossier = Accept for this folder
+{appareil} a maintenant accès à ce dossier = {appareil} now has access to this folder
+Ajouter un téléphone Android = Add an Android phone
+1. Installe l’appli gratuite « Syncthing-Fork » (F-Droid ou GitHub). = 1. Install the free "Syncthing-Fork" app (F-Droid or GitHub).
+2. Dans l’appli : Appareils → + → icône QR, et scanne ce code. = 2. In the app, go to Devices → + → QR icon, and scan this code.
+3. Ici, accepte sa demande, puis partage-lui ce dossier. Dans l’appli, autorise l’arrière-plan (batterie) une fois : ensuite tout est automatique. = 3. Here, accept its request, then share this folder with it. In the app, allow background activity (battery) once. After that, everything is automatic.
+Code de ce PC : = This PC's ID:
+
+# Fenêtre « Remonter le temps »
+Remonter le temps — {nom} = Go back in time — {nom}
+Lecture des versions… = Loading versions…
+Aucune version précédente pour l’instant : elles apparaissent quand un autre PC modifie ou supprime un fichier. = No previous versions yet. They show up when another PC changes or deletes a file.
+Fais glisser pour revoir le dossier tel qu’il était : = Drag to see the folder as it was:
+État du {quand} = As of {quand}
+Rien n’a changé depuis ce moment (ou pas de version gardée). = Nothing has changed since then (or no version was kept).
+{n} fichier reviendrait à cet état :|{n} fichiers reviendraient à cet état : = {n} file would go back to this point:|{n} files would go back to this point:
+La version actuelle de chaque fichier est gardée dans les versions. Les fichiers créés depuis restent en place. = The current version of each file is kept in the versions. Files created since then stay where they are.
+Restaurer ce fichier|Restaurer ces {n} fichiers = Restore this file|Restore these {n} files
+{n} fichier restauré|{n} fichiers restaurés = {n} file restored|{n} files restored
+Restauration incomplète : {e} = Restore incomplete: {e}
+
+# Fenêtre « Conflits »
+Conflits — {nom} = Conflicts — {nom}
+Aucun conflit. Quand deux PC modifient le même fichier en même temps, les deux versions sont gardées et apparaissent ici. = No conflicts. When two PCs change the same file at the same time, both versions are kept and show up here.
+Version de {appareil} ({quand}) = Version from {appareil} ({quand})
+Version de ce PC = This PC's version
+absente = missing
+Garder celle de {appareil} = Keep the version from {appareil}
+Garder celle de ce PC = Keep this PC's version
+Garder les deux = Keep both
+Conflit réglé (l’autre version est dans la corbeille) = Conflict resolved (the other version is in the Recycle Bin)
+
+# Fenêtre « Synchroniser le dépôt »
+Synchroniser le dépôt « {nom} » = Sync the repo "{nom}"
+C’est un dépôt Git : le code passe déjà par GitHub. Choisis les données hors Git à avoir sur les deux PC (logs, résultats, bases). = This is a Git repo, so the code already goes through GitHub. Choose the non-Git data to keep on both PCs (logs, results, databases).
+Jamais partagés : le code, .git, node_modules, les dossiers de build et les secrets (.env, clés). = Never shared: the code, .git, node_modules, build folders, and secrets (.env, keys).
+Recherche de ce que Git ignore… = Finding what Git ignores…
+Git n’ignore aucun fichier de données ici : rien à synchroniser. = Git doesn't ignore any data files here, so there's nothing to sync.
+secret : jamais partagé = secret: never shared
+Synchroniser ({n} élément, {taille})|Synchroniser ({n} éléments, {taille}) = Sync ({n} item, {taille})|Sync ({n} items, {taille})
+Dépôt synchronisé (données hors Git seulement). Clic droit dessus → Synchro → Inviter quelqu’un. = Repo synced (non-Git data only). Right-click it → Sync → Invite someone.
+
+# Fenêtre « Déplacer dans la synchro ? »
+Déplacer dans la synchro ? = Move into sync?
+Le contenu de = The contents of
+va dans = will move to
+Ce dossier existe déjà (reçu de l’autre PC) : les deux contenus sont réunis, rien n’est écrasé (un nom déjà pris devient « nom (de ce PC) »). = This folder already exists (received from the other PC). Both contents are merged and nothing is overwritten (a name that's already taken becomes "name (from this PC)").
+Même disque : c’est instantané. = Same drive, so it's instant.
+Un raccourci (jonction) reste à l’ancien emplacement : les programmes qui y écrivent continuent sans rien changer. Ferme d’abord ce qui écrit dedans. = A shortcut (junction) stays at the old location, so programs that write there keep working as before. Close anything that writes to it first.
+Déplacer = Move
+Déplacé ; un raccourci reste à l’ancien emplacement = Moved. A shortcut stays at the old location
+Réunis ; {n} élément en double gardé sous « (de ce PC) »|Réunis ; {n} éléments en double gardés sous « (de ce PC) » = Merged. {n} duplicate item kept as "(from this PC)"|Merged. {n} duplicate items kept as "(from this PC)"
+
+# Fenêtre « Arrêter de synchroniser ? »
+Arrêter de synchroniser ? = Stop syncing?
+« {nom} » ne sera plus mis à jour avec les autres PC. Rien n’est supprimé : les fichiers restent sur ce PC et sur les autres. = "{nom}" will no longer be kept up to date with your other PCs. Nothing is deleted: the files stay on this PC and on the others.
+Arrêter = Stop
+
+# Demande d'accès d'un invité
+Demande d’accès = Access request
+« {appareil} » veut rejoindre ta synchro. = "{appareil}" wants to join your sync.
+Code de l’appareil : {id} = Device ID: {id}
+N’accepte que si tu lui as envoyé une invitation. = Only accept if you sent them an invite.
+Accepter et partager « {nom} » = Accept and share "{nom}"
+{appareil} a maintenant accès à « {nom} » = {appareil} now has access to "{nom}"
+Refuser = Decline
+Demande refusée = Request declined
+Plus tard = Later
