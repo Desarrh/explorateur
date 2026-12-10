@@ -152,7 +152,7 @@ impl Runner {
                 if let Ok(h) = gfx.window.window_handle() {
                     if let RawWindowHandle::Win32(w) = h.as_raw() {
                         if let Err(e) = winx::drag_files(w.hwnd.get(), &paths) {
-                            app.toast(format!("Glisser impossible : {e}"), true);
+                            app.toast(socle::tr!("Glisser impossible : {e}", e = e), true);
                         }
                     }
                 }
@@ -179,7 +179,7 @@ impl Runner {
                 if let Ok(h) = gfx.window.window_handle() {
                     if let RawWindowHandle::Win32(w) = h.as_raw() {
                         if let Err(e) = winx::native_context_menu(w.hwnd.get(), &paths) {
-                            app.toast(format!("Menu Windows indisponible : {e}"), true);
+                            app.toast(socle::tr!("Menu Windows indisponible : {e}", e = e), true);
                         }
                     }
                 }
