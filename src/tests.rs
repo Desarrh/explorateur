@@ -1723,3 +1723,11 @@ fn date_remonter_le_temps_en_francais() {
     let t = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap().and_hms_opt(14, 15, 0).unwrap().and_local_timezone(chrono::Local).unwrap().timestamp();
     assert_eq!(crate::synchro_ui::rewind_date(t), "lundi 07/12 à 14:15");
 }
+
+/// Langue choisie sans réglage (socle v0.1.8 : formats régionaux de Windows d'abord). Diagnostic.
+#[test]
+#[ignore]
+fn diagnostic_langue_sans_reglage() {
+    socle::i18n::init(&[("en", include_str!("../lang/en.txt"))], "");
+    println!("langues Windows : {:?} → langue sans réglage : {}", socle::i18n::system(), socle::i18n::current());
+}
