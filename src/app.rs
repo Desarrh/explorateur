@@ -613,6 +613,7 @@ impl App {
         .ok();
         let (load_tx, load_rx) = unbounded();
 
+        // (noms enregistrés en français ; `places::quick_name` les affiche dans la langue choisie)
         let mut quick = Vec::new();
         let mut add = |name: &str, p: Option<PathBuf>| {
             if let Some(p) = p {
@@ -621,13 +622,13 @@ impl App {
                 }
             }
         };
-        add(tr!("Bureau"), dirs::desktop_dir());
-        add(tr!("Documents"), dirs::document_dir());
-        add(tr!("Téléchargements"), dirs::download_dir());
-        add(tr!("Images"), dirs::picture_dir());
-        add(tr!("Musique"), dirs::audio_dir());
-        add(tr!("Vidéos"), dirs::video_dir());
-        add(tr!("Dossier perso"), dirs::home_dir());
+        add("Bureau", dirs::desktop_dir());
+        add("Documents", dirs::document_dir());
+        add("Téléchargements", dirs::download_dir());
+        add("Images", dirs::picture_dir());
+        add("Musique", dirs::audio_dir());
+        add("Vidéos", dirs::video_dir());
+        add("Dossier perso", dirs::home_dir());
 
         // Dossiers transmis par une 2ᵉ instance (socle::instance, branché dans main.rs) :
         // plus de sondage, le thread du socle dort dans le tube nommé (0 % CPU au repos).

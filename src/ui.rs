@@ -1466,7 +1466,7 @@ impl App {
                     if ui.add_enabled(can, btn).clicked() || (can && ctrl_enter) {
                         acts.push(Action::GitCommit);
                     }
-                    let push_label = if repo.ahead.contains("avance") { format!("Push ({})", repo.ahead) } else { "Push".into() };
+                    let push_label = if repo.ahead.contains(tr!("en avance de")) { format!("Push ({})", repo.ahead) } else { "Push".into() };
                     if ui.add_enabled(repo.busy.is_none(), egui::Button::new(push_label).min_size(vec2(0.0, 36.0))).clicked() {
                         acts.push(Action::GitPush);
                     }
