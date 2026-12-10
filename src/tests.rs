@@ -476,6 +476,8 @@ pub fn capture_png(
     use egui_software_backend::{BufferMutRef, ColorFieldOrder, EguiSoftwareRender};
     // Mode test : nom d'app à part (journal de plantage, cache), jamais l'état de l'utilisateur.
     unsafe { std::env::set_var("SOCLE_TEST", "1") };
+    // CAPTURE_LANG=en : capture en anglais (sinon français)
+    socle::i18n::init(&[("en", include_str!("../lang/en.txt"))], &std::env::var("CAPTURE_LANG").unwrap_or_else(|_| "fr".into()));
     let mut buf = vec![[0u8; 4]; w * h];
     let mut renderer = EguiSoftwareRender::new(ColorFieldOrder::Rgba);
     let ctx = egui::Context::default();
