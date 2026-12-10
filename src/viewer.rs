@@ -185,10 +185,10 @@ pub fn convert(viewer: &Path, fmt: &str, files: &[PathBuf]) -> (Vec<PathBuf>, Ve
             let mut errors: Vec<String> =
                 String::from_utf8_lossy(&o.stderr).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
             if !o.status.success() && errors.is_empty() {
-                errors.push(format!("le lecteur a échoué (code {})", o.status.code().unwrap_or(-1)));
+                errors.push(socle::tr!("le lecteur a échoué (code {code})", code = o.status.code().unwrap_or(-1)));
             }
             (created, errors)
         }
-        Err(e) => (vec![], vec![format!("lecteur introuvable : {e}")]),
+        Err(e) => (vec![], vec![socle::tr!("lecteur introuvable : {e}", e = e)]),
     }
 }

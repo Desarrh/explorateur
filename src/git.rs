@@ -1,6 +1,7 @@
 //! Intégration git : statut, diff, commit, push, restauration.
 //! Prototype : on appelle `git` (déjà installé) sur un thread dédié.
 use crossbeam_channel::{unbounded, Receiver, Sender};
+use socle::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,12 +19,12 @@ pub enum Kind {
 impl Kind {
     pub fn label(self) -> &'static str {
         match self {
-            Kind::Modified => "modifié",
-            Kind::Added => "ajouté",
-            Kind::Deleted => "supprimé",
-            Kind::Renamed => "renommé",
-            Kind::Untracked => "nouveau",
-            Kind::Conflict => "conflit",
+            Kind::Modified => tr!("modifié"),
+            Kind::Added => tr!("ajouté"),
+            Kind::Deleted => tr!("supprimé"),
+            Kind::Renamed => tr!("renommé"),
+            Kind::Untracked => tr!("nouveau"),
+            Kind::Conflict => tr!("conflit"),
         }
     }
     pub fn letter(self) -> &'static str {
@@ -171,7 +172,7 @@ fn out(mut c: Command) -> Result<String, String> {
             let e = String::from_utf8_lossy(&o.stderr).trim().to_string();
             Err(if e.is_empty() { String::from_utf8_lossy(&o.stdout).trim().to_string() } else { e })
         }
-        Err(e) => Err(format!("git introuvable : {e}")),
+        Err(e) => Err(tr!("git introuvable : {e}", e = e)),
     }
 }
 
@@ -233,7 +234,7 @@ fn handle(req: Req) -> Resp {
                 c.args(["restore", "--source=HEAD", "--staged", "--worktree", "--", &rel]);
                 out(c)
             };
-            done("Restauration", r, root)
+            done(tr!("Restauration"), r, root)
         }
         Req::Init(root) => {
             let mut c = git(&root);
@@ -311,7 +312,7 @@ fn out_stdin(mut c: Command, input: &[u8]) -> Result<String, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("git introuvable : {e}"))?;
+        .map_err(|e| tr!("git introuvable : {e}", e = e))?;
     if let Some(mut si) = child.stdin.take() {
         let _ = si.write_all(input);
     }
@@ -352,7 +353,7 @@ fn overlay_raw(root: &Path, idx: &TempIndex, paths: &[String]) -> Result<(), Str
     let shas = out_stdin(c, input.as_bytes())?;
     let shas: Vec<&str> = shas.lines().collect();
     if shas.len() != paths.len() {
-        return Err("git hash-object : réponse incomplète".into());
+        return Err(tr!("git hash-object : réponse incomplète").into());
     }
     let mut info = Vec::new();
     for (sha, p) in shas.iter().zip(paths) {
@@ -499,7 +500,7 @@ fn write_raw_from(root: &Path, tree: &str, paths: &[String]) -> Result<(), Strin
         let mut head = String::new();
         r.read_line(&mut head).map_err(|e| e.to_string())?;
         // « <sha> blob <taille> » ou « <objet> missing »
-        let size: usize = head.trim_end().rsplit(' ').next().and_then(|n| n.parse().ok()).ok_or_else(|| format!("{p} : {}", head.trim()))?;
+        let size: usize = head.trim_end().rsplit(' ').next().and_then(|n| n.parse().ok()).ok_or_else(|| tr!("{name} : {e}", name = p, e = head.trim()))?;
         let mut data = vec![0u8; size];
         r.read_exact(&mut data).map_err(|e| e.to_string())?;
         let mut nl = [0u8; 1];
@@ -508,7 +509,7 @@ fn write_raw_from(root: &Path, tree: &str, paths: &[String]) -> Result<(), Strin
         if let Some(parent) = dst.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        std::fs::write(&dst, &data).map_err(|e| format!("{p} : {e}"))?;
+        std::fs::write(&dst, &data).map_err(|e| tr!("{name} : {e}", name = p, e = e))?;
     }
     let _ = writer.join();
     let _ = child.wait();
@@ -606,7 +607,7 @@ pub fn burst_restore(
     for f in outside {
         let p = abs(root, f);
         match std::fs::symlink_metadata(&p) {
-            Ok(m) if m.is_file() && may_remove.contains(f) => trash::delete(&p).map_err(|e| format!("{f} : {e}"))?,
+            Ok(m) if m.is_file() && may_remove.contains(f) => trash::delete(&p).map_err(|e| tr!("{name} : {e}", name = f, e = e))?,
             Ok(m) if m.is_dir() && may_remove.contains(f) => dirs.push(p),
             Ok(_) => kept += 1,
             Err(_) => {}
@@ -626,7 +627,7 @@ pub fn burst_restore(
 fn done(what: &'static str, r: Result<String, String>, root: PathBuf) -> Resp {
     match r {
         Ok(s) => Resp::Done { what, ok: true, msg: s.lines().next().unwrap_or("").to_string(), root },
-        Err(e) => Resp::Done { what, ok: false, msg: e.lines().next().unwrap_or("erreur").to_string(), root },
+        Err(e) => Resp::Done { what, ok: false, msg: e.lines().next().unwrap_or(tr!("erreur")).to_string(), root },
     }
 }
 
@@ -643,7 +644,8 @@ fn status(root: PathBuf) -> Resp {
             let (name, rest) = b.split_once("...").unwrap_or((b, ""));
             branch = name.trim_start_matches("No commits yet on ").to_string();
             if let (Some(i), Some(j)) = (rest.find('['), rest.find(']')) {
-                ahead = rest[i + 1..j].replace("ahead", "en avance de").replace("behind", "en retard de");
+                // (en anglais, la forme de git telle quelle : « ahead 2, behind 1 »)
+                ahead = rest[i + 1..j].replace("ahead", tr!("en avance de")).replace("behind", tr!("en retard de"));
             }
             continue;
         }

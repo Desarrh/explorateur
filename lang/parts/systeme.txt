@@ -1,0 +1,103 @@
+# --- Groupe systeme : fsx, git, ops, winx, viewer, shellwin, partage, partage_ui ---
+# (fsx.rs : tailles, dates et colonne Type choisis selon socle::i18n::current(), pas de table)
+
+# ops.rs : file d'opérations
+Copie = Copying
+Déplacement = Moving
+Mise à la corbeille = Deleting
+Suppression = Permanently deleting
+Compression = Compressing
+Extraction = Extracting
+Conversion = Converting
+Annulation = Undoing
+Renommage = Renaming
+création de {n} élément|création de {n} éléments = creation of {n} item|creation of {n} items
+déplacement/renommage de {n} élément|déplacement/renommage de {n} éléments = move/rename of {n} item|move/rename of {n} items
+mise à la corbeille de {n} élément|mise à la corbeille de {n} éléments = deletion of {n} item|deletion of {n} items
+Destination invalide = Invalid destination
+Annulé = Canceled
+{name} : impossible de copier un dossier dans lui-même = {name}: can't copy a folder into itself
+{name} : impossible de déplacer un dossier dans lui-même = {name}: can't move a folder into itself
+{name} : {e} = {name}: {e}
+introuvable dans la corbeille = not found in the Recycle Bin
+{name} existe déjà = {name} already exists
+archive trop grosse une fois décompressée ({taille}) = archive too large once extracted ({taille})
+pas assez de place : {besoin} nécessaires, {libre} libres = not enough space: {besoin} needed, {libre} free
+{name} : plus gros qu'annoncé dans l'archive = {name}: larger than stated in the archive
+
+# git.rs
+modifié = modified
+ajouté = added
+supprimé = deleted
+renommé = renamed
+nouveau = new
+conflit = conflict
+git introuvable : {e} = git not found: {e}
+Restauration = Restore
+git hash-object : réponse incomplète = git hash-object: incomplete response
+erreur = error
+en avance de = ahead
+en retard de = behind
+
+# winx.rs
+Ouvrir dans Explorateur = Open in Explorateur
+écriture du registre refusée = couldn't write to the registry
+version de développement ({dir}) : lance l'exe installé pour ce réglage = development build ({dir}): run the installed .exe to change this setting
+
+# viewer.rs
+le lecteur a échoué (code {code}) = the viewer failed (exit code {code})
+lecteur introuvable : {e} = viewer not found: {e}
+
+# partage.rs : page servie au destinataire, erreurs du serveur et du tunnel
+Lien expiré = Link expired
+Ce lien n’existe plus = This link no longer exists
+Il a expiré ou a été arrêté. Demande un nouveau lien à la personne qui te l’a envoyé. = It has expired or was stopped. Ask the person who sent it to you for a new link.
+Mot de passe incorrect. = Incorrect password.
+Ce lien est protégé par un mot de passe. = This link is password-protected.
+Ouvrir = Open
+jusqu’au %d/%m à %H:%M = until %b %-d at %-I:%M %p
+sans limite de durée = indefinitely
+Télécharger = Download
+{n} fichier(s), {taille} · lien valable {fin}|{n} fichier(s), {taille} · lien valable {fin} = {n} file, {taille} · link valid {fin}|{n} files, {taille} · link valid {fin}
+pas de connexion à GitHub = couldn't reach GitHub
+téléchargement du tunnel refusé (empreinte SHA-256 différente ou coupure) = tunnel download rejected (SHA-256 checksum mismatch or connection lost)
+pas de version Windows du tunnel = no Windows version of the tunnel found
+adresse refusée : {url} = URL rejected: {url}
+version sans empreinte SHA-256 : refusée = release has no SHA-256 checksum, so it was rejected
+tunnel impossible : {e} = couldn't start the tunnel: {e}
+tunnel muet = the tunnel didn't respond
+le tunnel n'a pas donné d'adresse (connexion ?) = the tunnel didn't provide a URL (check your connection)
+le serveur de partage ne démarre pas = the sharing server won't start
+le tunnel ne répond pas (connexion Internet ?) = the tunnel isn't responding (check your internet connection)
+
+# partage_ui.rs : « Envoyer par lien » et « Mes liens d'envoi »
+Envoyer par lien… = Send via link…
+Un lien à envoyer : la personne télécharge avec un simple navigateur, tant que ce PC est allumé. = Creates a link to send: the recipient downloads with any web browser, as long as this PC is on.
+{n} élément|{n} éléments = {n} item|{n} items
+Envoyer par lien = Send via link
+La personne télécharge avec un simple navigateur, tant que ce PC est allumé (même explorateur fermé). = The recipient downloads with any web browser, as long as this PC is on (even with Explorateur closed).
+Valable : = Valid for:
+24 h = 24 hours
+7 jours = 7 days
+30 jours = 30 days
+sans limite = no limit
+Mot de passe (facultatif) : = Password (optional):
+Le lien passe par un tunnel Cloudflare (HTTPS) : pratique, mais Cloudflare voit passer le fichier, comme SwissTransfer. Pour les données d’audit, préfère la synchro. Si le PC redémarre, l’adresse change : renvoie le lien depuis « Mes liens ». = The link goes through a Cloudflare tunnel (HTTPS): convenient, but Cloudflare can see the file, as with SwissTransfer. For audit data, use sync instead. If the PC restarts, the URL changes: resend the link from "My shared links".
+Créer le lien = Create link
+Annuler = Cancel
+Préparation du lien… (la 1re fois, téléchargement du tunnel : 56 Mo) = Preparing the link… (first time only: downloading the tunnel, 56 MB)
+Lien prêt, déjà copié : = Link ready and copied:
+Sur un téléphone : scanne ce code avec l’appareil photo. = On a phone, scan this code with the camera.
+Copier = Copy
+Lien impossible : {e} = Couldn't create the link: {e}
+Mes liens d’envoi = My shared links
+Aucun lien en cours. Clic droit sur un fichier → « Envoyer par lien… ». = No active links. Right-click a file → "Send via link…".
+Tunnel en cours de démarrage : les adresses arrivent dans un instant. = The tunnel is starting: links will be ready in a moment.
+jusqu’au %d/%m %H:%M = until %b %-d, %-I:%M %p
+sans expiration = never expires
+{fin} · {n} téléchargement|{fin} · {n} téléchargements = {fin} · {n} download|{fin} · {n} downloads
+mot de passe = password
+Copier le lien = Copy link
+Arrêter = Stop
+Lien arrêté : il ne marche plus = Link stopped: it no longer works
+Impossible d’arrêter le lien : {e} = Couldn't stop the link: {e}
