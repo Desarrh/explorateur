@@ -278,7 +278,7 @@ pub mod default_explorer {
             if let Some(old) = get(&shell).filter(|v| !v.is_empty() && v != VERB) {
                 ok &= set(&verb, Some(OLD_DEFAULT), &old);
             }
-            ok &= set(&verb, None, "Ouvrir dans Explorateur");
+            ok &= set(&verb, None, socle::tr!("Ouvrir dans Explorateur"));
             ok &= set(&format!(r"{verb}\command"), None, &command(exe, class));
             ok &= set(&shell, None, VERB);
             // Verbes « open » et « explore » demandés explicitement par une appli (ShellExecute) :
@@ -302,7 +302,7 @@ pub mod default_explorer {
         }
         ok &= set(&win_e, None, &mine);
         ok &= set(&win_e, Some("DelegateExecute"), "");
-        if ok { Ok(()) } else { Err("écriture du registre refusée".into()) }
+        if ok { Ok(()) } else { Err(socle::tr!("écriture du registre refusée").into()) }
     }
 
     pub fn disable_at(base: &str) {
@@ -349,7 +349,7 @@ pub mod default_explorer {
     pub fn enable() -> Result<(), String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         if is_dev_build(&exe) {
-            return Err("version de développement (target\\) : lance l'exe installé pour ce réglage".into());
+            return Err(socle::tr!("version de développement ({dir}) : lance l'exe installé pour ce réglage", dir = r"target\"));
         }
         enable_at(CLASSES, &exe.to_string_lossy())?;
         notify_shell();

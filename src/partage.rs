@@ -11,6 +11,7 @@
 //!   (`Range`), mot de passe facultatif, expiration.
 
 use serde::{Deserialize, Serialize};
+use socle::tr;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
@@ -212,19 +213,25 @@ fn esc(t: &str) -> String {
 
 fn page(title: &str, inner: &str) -> Vec<u8> {
     format!(
-        r#"<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>{t}</title>
+        r#"<!DOCTYPE html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>{t}</title>
 <style>body{{margin:0;background:#EFE6D3;color:#2A2620;font:15px "Segoe UI",system-ui,sans-serif}}main{{max-width:640px;margin:48px auto;padding:28px;background:#F5EDDC;border:1px solid #D6C8AA;border-radius:12px}}
 h1{{font-size:20px;margin:0 0 4px}}p.m{{color:#625846;margin:0 0 20px}}ul{{list-style:none;padding:0;margin:0}}li{{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid #D6C8AA}}
 li span{{flex:1;word-break:break-all}}li small{{color:#625846}}a.b,button{{background:#2E5E9E;color:#fff;border:0;border-radius:6px;padding:8px 14px;text-decoration:none;font:inherit;cursor:pointer}}
 input{{font:inherit;padding:8px;border:1px solid #D6C8AA;border-radius:6px;background:#F7F0E1}}.e{{color:#A83434}}@media(prefers-color-scheme:dark){{body{{background:#0F1B2D;color:#E7ECF4}}main{{background:#13223A;border-color:#243756}}li{{border-color:#243756}}p.m,li small{{color:#9FB0C8}}a.b,button{{background:#6FA8FF;color:#0B1525}}input{{background:#0D182A;color:#E7ECF4;border-color:#243756}}}}</style></head>
 <body><main>{inner}</main></body></html>"#,
-        t = esc(title)
+        t = esc(title),
+        lang = socle::i18n::current()
     )
     .into_bytes()
 }
 
 fn gone(s: &mut TcpStream) {
-    respond(s, "404 Not Found", "text/html; charset=utf-8", "", &page("Lien expiré", "<h1>Ce lien n’existe plus</h1><p class=\"m\">Il a expiré ou a été arrêté. Demande un nouveau lien à la personne qui te l’a envoyé.</p>"));
+    let body = format!(
+        "<h1>{}</h1><p class=\"m\">{}</p>",
+        tr!("Ce lien n’existe plus"),
+        tr!("Il a expiré ou a été arrêté. Demande un nouveau lien à la personne qui te l’a envoyé.")
+    );
+    respond(s, "404 Not Found", "text/html; charset=utf-8", "", &page(tr!("Lien expiré"), &body));
 }
 
 fn has_cookie(req: &Req, sh: &Share) -> bool {
@@ -290,16 +297,21 @@ pub fn handle(mut s: TcpStream, dir: &Path) {
     let base = format!("/t/{}", sh.token);
     // Mot de passe
     if sh.password.is_some() && !has_cookie(&req, sh) {
-        let mut err = "";
+        let mut err = String::new();
         if req.method == "POST" {
             if sh.check_password(&form_value(&req.body, "mdp")) {
                 let c = format!("Set-Cookie: p{}={}; Path={base}; HttpOnly; SameSite=Strict\r\nLocation: {base}\r\n", &sh.token[..8], sh.cookie());
                 return respond(&mut s, "303 See Other", "text/plain", &c, b"");
             }
             std::thread::sleep(Duration::from_secs(1));
-            err = "<p class=\"e\">Mot de passe incorrect.</p>";
+            err = format!("<p class=\"e\">{}</p>", tr!("Mot de passe incorrect."));
         }
-        let body = format!("<h1>{}</h1><p class=\"m\">Ce lien est protégé par un mot de passe.</p>{err}<form method=\"post\" action=\"{base}\"><input type=\"password\" name=\"mdp\" autofocus> <button>Ouvrir</button></form>", esc(&sh.name));
+        let body = format!(
+            "<h1>{}</h1><p class=\"m\">{}</p>{err}<form method=\"post\" action=\"{base}\"><input type=\"password\" name=\"mdp\" autofocus> <button>{}</button></form>",
+            esc(&sh.name),
+            tr!("Ce lien est protégé par un mot de passe."),
+            tr!("Ouvrir")
+        );
         return respond(&mut s, if err.is_empty() { "200 OK" } else { "403 Forbidden" }, "text/html; charset=utf-8", "", &page(&sh.name, &body));
     }
     let list = files(sh);
@@ -307,20 +319,19 @@ pub fn handle(mut s: TcpStream, dir: &Path) {
         None => {
             let total: u64 = list.iter().map(|f| f.2).sum();
             let until = match sh.expires {
-                Some(e) => chrono::DateTime::from_timestamp(e, 0).map(|d| d.with_timezone(&chrono::Local).format("jusqu’au %d/%m à %H:%M").to_string()).unwrap_or_default(),
-                None => "sans limite".into(),
+                // (format de date chrono : « 10/12 à 15:30 », en anglais « Dec 10 at 3:30 PM »)
+                Some(e) => chrono::DateTime::from_timestamp(e, 0).map(|d| d.with_timezone(&chrono::Local).format(tr!("jusqu’au %d/%m à %H:%M")).to_string()).unwrap_or_default(),
+                None => tr!("sans limite de durée").into(),
             };
+            let download = tr!("Télécharger");
             let mut items = String::new();
             for (i, (name, _, size)) in list.iter().enumerate() {
-                items.push_str(&format!("<li><span>{}<br><small>{}</small></span><a class=\"b\" href=\"{base}/f/{i}\">Télécharger</a></li>", esc(name), crate::fsx::human_size(*size)));
+                items.push_str(&format!("<li><span>{}<br><small>{}</small></span><a class=\"b\" href=\"{base}/f/{i}\">{download}</a></li>", esc(name), crate::fsx::human_size(*size)));
             }
-            let body = format!(
-                "<h1>{}</h1><p class=\"m\">{} fichier(s), {} · lien valable {}</p><ul>{items}</ul>",
-                esc(&sh.name),
-                list.len(),
-                crate::fsx::human_size(total),
-                until
-            );
+            // (« fichier(s) » des deux côtés en français : le texte attendu par le test du serveur)
+            let size = crate::fsx::human_size(total);
+            let summary = tr!("{n} fichier(s), {taille} · lien valable {fin}|{n} fichier(s), {taille} · lien valable {fin}", n = list.len(), taille = size, fin = until);
+            let body = format!("<h1>{}</h1><p class=\"m\">{summary}</p><ul>{items}</ul>", esc(&sh.name));
             respond(&mut s, "200 OK", "text/html; charset=utf-8", "", &page(&sh.name, &body));
         }
         Some(&"f") => {
@@ -407,30 +418,30 @@ pub fn install_cloudflared(dir: &Path) -> Result<(), String> {
         c
     };
     let out = curl().args(["--max-time", "20", "--", "https://api.github.com/repos/cloudflare/cloudflared/releases/latest"]).output().map_err(|e| e.to_string())?;
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|_| "pas de connexion à GitHub".to_string())?;
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|_| tr!("pas de connexion à GitHub").to_string())?;
     let (url, sha) = parse_cloudflared_release(&v)?;
     let tmp = dir.join("cloudflared.exe.tmp");
     let st = curl().args(["--fail", "--max-time", "900", "-o"]).arg(&tmp).arg("--").arg(&url).status().map_err(|e| e.to_string())?;
     let got = std::fs::read(&tmp).map(|b| sha256_hex(&b)).unwrap_or_default();
     if !st.success() || got != sha {
         let _ = std::fs::remove_file(&tmp);
-        return Err("téléchargement du tunnel refusé (empreinte SHA-256 différente ou coupure)".into());
+        return Err(tr!("téléchargement du tunnel refusé (empreinte SHA-256 différente ou coupure)").into());
     }
     std::fs::rename(&tmp, &exe).map_err(|e| e.to_string())
 }
 
 /// (adresse, sha256) de `cloudflared-windows-amd64.exe` dans la réponse de l'API GitHub.
 pub fn parse_cloudflared_release(v: &serde_json::Value) -> Result<(String, String), String> {
-    let a = v["assets"].as_array().and_then(|a| a.iter().find(|a| a["name"] == "cloudflared-windows-amd64.exe")).ok_or("pas de version Windows du tunnel")?;
+    let a = v["assets"].as_array().and_then(|a| a.iter().find(|a| a["name"] == "cloudflared-windows-amd64.exe")).ok_or(tr!("pas de version Windows du tunnel"))?;
     let url = a["browser_download_url"].as_str().unwrap_or("").to_string();
     if !url.starts_with("https://github.com/cloudflare/cloudflared/") {
-        return Err(format!("adresse refusée : {url}"));
+        return Err(tr!("adresse refusée : {url}", url = url));
     }
     let sha = a["digest"]
         .as_str()
         .and_then(|d| d.strip_prefix("sha256:"))
         .filter(|h| h.len() == 64)
-        .ok_or("version sans empreinte SHA-256 : refusée")?
+        .ok_or(tr!("version sans empreinte SHA-256 : refusée"))?
         .to_ascii_lowercase();
     Ok((url, sha))
 }
@@ -452,8 +463,8 @@ pub fn start_tunnel(dir: &Path, port: u16) -> Result<(std::process::Child, Strin
         use std::os::windows::process::CommandExt;
         c.creation_flags(NO_WINDOW);
     }
-    let mut child = c.spawn().map_err(|e| format!("tunnel impossible : {e}"))?;
-    let err = child.stderr.take().ok_or("tunnel muet")?;
+    let mut child = c.spawn().map_err(|e| tr!("tunnel impossible : {e}", e = e))?;
+    let err = child.stderr.take().ok_or(tr!("tunnel muet"))?;
     let (tx, rx) = crossbeam_channel::bounded(1);
     std::thread::spawn(move || {
         // On lit tout le journal (sinon le tuyau se remplit et bloque cloudflared).
@@ -467,7 +478,7 @@ pub fn start_tunnel(dir: &Path, port: u16) -> Result<(std::process::Child, Strin
         Ok(u) => Ok((child, u)),
         Err(_) => {
             let _ = child.kill();
-            Err("le tunnel n'a pas donné d'adresse (connexion ?)".into())
+            Err(tr!("le tunnel n'a pas donné d'adresse (connexion ?)").into())
         }
     }
 }
@@ -511,7 +522,7 @@ pub fn ensure_server(dir: &Path) -> Result<u16, String> {
             return Ok(st.port);
         }
     }
-    Err("le serveur de partage ne démarre pas".into())
+    Err(tr!("le serveur de partage ne démarre pas").into())
 }
 
 /// Attend l'adresse publique du tunnel (≤ 60 s).
@@ -523,7 +534,7 @@ pub fn wait_url(dir: &Path) -> Result<String, String> {
         }
         std::thread::sleep(Duration::from_millis(500));
     }
-    Err("le tunnel ne répond pas (connexion Internet ?)".into())
+    Err(tr!("le tunnel ne répond pas (connexion Internet ?)").into())
 }
 
 /// `Explorateur.exe --partage` : sert les liens tant qu'il en reste de valables, puis s'arrête.
@@ -533,6 +544,8 @@ pub fn run_background() {
         set_autostart(false);
         return;
     }
+    // Pages et messages dans la langue de l'app (relue à chaque tour de boucle : suit un changement).
+    socle::i18n::init(&[("en", include_str!("../lang/en.txt"))], &crate::app::Settings::load().langue);
     let mut st = state(&dir);
     let listener = TcpListener::bind(("127.0.0.1", st.port)).or_else(|_| TcpListener::bind(("127.0.0.1", 0)));
     let Ok(listener) = listener else { return };
@@ -550,6 +563,7 @@ pub fn run_background() {
         if load(&dir).iter().all(|s| !s.active()) {
             break;
         }
+        socle::i18n::set(&crate::app::Settings::load().langue);
         let alive = tunnel.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
         if !alive {
             st.url.clear();

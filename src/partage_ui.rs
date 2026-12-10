@@ -5,6 +5,7 @@ use crate::app::{Action, App};
 use crate::partage::{self, Share};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use egui::{Align2, Color32, RichText, Ui, vec2};
+use socle::tr;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug)]
@@ -74,7 +75,7 @@ impl App {
         if crate::recents::is_recents(&self.tab().path) && targets.is_empty() {
             return;
         }
-        if ui.button("Envoyer par lien…").on_hover_text("Un lien à envoyer : la personne télécharge avec un simple navigateur, tant que ce PC est allumé.").clicked() {
+        if ui.button(tr!("Envoyer par lien…")).on_hover_text(tr!("Un lien à envoyer : la personne télécharge avec un simple navigateur, tant que ce PC est allumé.")).clicked() {
             acts.push(Action::Share(ShareAct::New(targets.to_vec())));
             ui.close();
         }
@@ -85,7 +86,7 @@ impl App {
             ShareAct::New(paths) => {
                 let name = match paths.as_slice() {
                     [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                    many => format!("{} éléments", many.len()),
+                    many => tr!("{n} élément|{n} éléments", n = many.len()),
                 };
                 self.share.win = Some(ShareWin::New { paths, name, hours: 24, password: String::new(), step: Step::Form });
             }
@@ -142,26 +143,26 @@ impl App {
         match &mut self.share.win {
             None => return,
             Some(ShareWin::New { paths, name, hours, password, step }) => {
-                win("Envoyer par lien").show(&ctx, |ui| {
+                win(tr!("Envoyer par lien")).show(&ctx, |ui| {
                     ui.set_max_width(440.0);
                     match step {
                         Step::Form => {
                             ui.label(RichText::new(name.as_str()).size(15.0).strong());
-                            ui.label(RichText::new("La personne télécharge avec un simple navigateur, tant que ce PC est allumé (même explorateur fermé).").size(12.5).color(p.muted));
+                            ui.label(RichText::new(tr!("La personne télécharge avec un simple navigateur, tant que ce PC est allumé (même explorateur fermé).")).size(12.5).color(p.muted));
                             ui.add_space(6.0);
                             ui.horizontal(|ui| {
-                                ui.label("Valable :");
-                                for (h, l) in [(24, "24 h"), (24 * 7, "7 jours"), (24 * 30, "30 jours"), (0, "sans limite")] {
+                                ui.label(tr!("Valable :"));
+                                for (h, l) in [(24, tr!("24 h")), (24 * 7, tr!("7 jours")), (24 * 30, tr!("30 jours")), (0, tr!("sans limite"))] {
                                     ui.radio_value(hours, h, l);
                                 }
                             });
                             ui.horizontal(|ui| {
-                                ui.label("Mot de passe (facultatif) :");
+                                ui.label(tr!("Mot de passe (facultatif) :"));
                                 ui.add(egui::TextEdit::singleline(password).password(true).desired_width(180.0));
                             });
-                            ui.label(RichText::new("Le lien passe par un tunnel Cloudflare (HTTPS) : pratique, mais Cloudflare voit passer le fichier, comme SwissTransfer. Pour les données d’audit, préfère la synchro. Si le PC redémarre, l’adresse change : renvoie le lien depuis « Mes liens ».").size(12.0).color(p.muted));
+                            ui.label(RichText::new(tr!("Le lien passe par un tunnel Cloudflare (HTTPS) : pratique, mais Cloudflare voit passer le fichier, comme SwissTransfer. Pour les données d’audit, préfère la synchro. Si le PC redémarre, l’adresse change : renvoie le lien depuis « Mes liens ».")).size(12.0).color(p.muted));
                             ui.horizontal(|ui| {
-                                if ui.add(egui::Button::new(RichText::new("Créer le lien").color(p.on_accent).strong()).fill(p.accent)).clicked() {
+                                if ui.add(egui::Button::new(RichText::new(tr!("Créer le lien")).color(p.on_accent).strong()).fill(p.accent)).clicked() {
                                     let mut sh = Share {
                                         token: partage::token(),
                                         name: name.clone(),
@@ -187,7 +188,7 @@ impl App {
                                         c2.request_repaint();
                                     });
                                 }
-                                if ui.button("Annuler").clicked() {
+                                if ui.button(tr!("Annuler")).clicked() {
                                     close = true;
                                 }
                             });
@@ -195,28 +196,28 @@ impl App {
                         Step::Wait => {
                             ui.horizontal(|ui| {
                                 ui.spinner();
-                                ui.label("Préparation du lien… (la 1re fois, téléchargement du tunnel : 56 Mo)");
+                                ui.label(tr!("Préparation du lien… (la 1re fois, téléchargement du tunnel : 56 Mo)"));
                             });
                         }
                         Step::Link(link) => {
-                            ui.label(RichText::new("Lien prêt, déjà copié :").color(p.add));
+                            ui.label(RichText::new(tr!("Lien prêt, déjà copié :")).color(p.add));
                             ui.add(egui::TextEdit::singleline(&mut link.as_str()).font(egui::TextStyle::Monospace).desired_width(420.0));
                             ui.horizontal(|ui| {
                                 draw_qr(ui, link, 150.0);
-                                ui.label(RichText::new("Sur un téléphone : scanne ce code avec l’appareil photo.").size(12.0).color(p.muted));
+                                ui.label(RichText::new(tr!("Sur un téléphone : scanne ce code avec l’appareil photo.")).size(12.0).color(p.muted));
                             });
                             ui.horizontal(|ui| {
-                                if ui.button("Copier").clicked() {
+                                if ui.button(tr!("Copier")).clicked() {
                                     ui.ctx().copy_text(link.clone());
                                 }
-                                if ui.button("Fermer").clicked() {
+                                if ui.button(tr!("Fermer")).clicked() {
                                     close = true;
                                 }
                             });
                         }
                         Step::Failed(e) => {
-                            ui.label(RichText::new(format!("Lien impossible : {e}")).color(p.del));
-                            if ui.button("Fermer").clicked() {
+                            ui.label(RichText::new(tr!("Lien impossible : {e}", e = e)).color(p.del));
+                            if ui.button(tr!("Fermer")).clicked() {
                                 close = true;
                             }
                         }
@@ -225,7 +226,7 @@ impl App {
             }
             Some(ShareWin::List(data)) => {
                 let mut stop: Option<String> = None;
-                egui::Window::new("Mes liens d’envoi").collapsible(false).default_width(560.0).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
+                egui::Window::new(tr!("Mes liens d’envoi")).collapsible(false).default_width(560.0).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
                     match data {
                         None => {
                             ui.spinner();
@@ -233,26 +234,30 @@ impl App {
                         Some((list, counts, url)) => {
                             let list: Vec<&Share> = list.iter().filter(|s| s.active()).collect();
                             if list.is_empty() {
-                                ui.label("Aucun lien en cours. Clic droit sur un fichier → « Envoyer par lien… ».");
+                                ui.label(tr!("Aucun lien en cours. Clic droit sur un fichier → « Envoyer par lien… »."));
                             }
                             if url.is_empty() && !list.is_empty() {
-                                ui.label(RichText::new("Tunnel en cours de démarrage : les adresses arrivent dans un instant.").color(p.muted));
+                                ui.label(RichText::new(tr!("Tunnel en cours de démarrage : les adresses arrivent dans un instant.")).color(p.muted));
                             }
                             for s in list {
                                 ui.horizontal(|ui| {
                                     ui.label(RichText::new(&s.name).strong());
                                     let until = match s.expires {
-                                        Some(e) => chrono::DateTime::from_timestamp(e, 0).map(|d| d.with_timezone(&chrono::Local).format("jusqu’au %d/%m %H:%M").to_string()).unwrap_or_default(),
-                                        None => "sans limite".into(),
+                                        Some(e) => chrono::DateTime::from_timestamp(e, 0).map(|d| d.with_timezone(&chrono::Local).format(tr!("jusqu’au %d/%m %H:%M")).to_string()).unwrap_or_default(),
+                                        None => tr!("sans expiration").into(),
                                     };
                                     let n = counts.get(&s.token).copied().unwrap_or(0);
-                                    ui.label(RichText::new(format!("{until} · {n} téléchargement(s){}", if s.password.is_some() { " · mot de passe" } else { "" })).size(12.0).color(p.muted));
+                                    let mut info = tr!("{fin} · {n} téléchargement|{fin} · {n} téléchargements", fin = until, n = n);
+                                    if s.password.is_some() {
+                                        info = format!("{info} · {}", tr!("mot de passe"));
+                                    }
+                                    ui.label(RichText::new(info).size(12.0).color(p.muted));
                                 });
                                 ui.horizontal(|ui| {
-                                    if ui.add_enabled(!url.is_empty(), egui::Button::new("Copier le lien")).clicked() {
+                                    if ui.add_enabled(!url.is_empty(), egui::Button::new(tr!("Copier le lien"))).clicked() {
                                         ui.ctx().copy_text(link_of(url, &s.token));
                                     }
-                                    if ui.button(RichText::new("Arrêter").color(p.del)).clicked() {
+                                    if ui.button(RichText::new(tr!("Arrêter")).color(p.del)).clicked() {
                                         stop = Some(s.token.clone());
                                     }
                                 });
@@ -260,7 +265,7 @@ impl App {
                             }
                         }
                     }
-                    if ui.button("Fermer").clicked() {
+                    if ui.button(tr!("Fermer")).clicked() {
                         close = true;
                     }
                 });
@@ -271,8 +276,8 @@ impl App {
                         let mut all = partage::load(&d);
                         all.retain(|s| s.token != tok);
                         let m = match partage::save(&d, &all) {
-                            Ok(()) => Msg::Done("Lien arrêté : il ne marche plus".into(), false),
-                            Err(e) => Msg::Done(format!("Impossible d’arrêter le lien : {e}"), true),
+                            Ok(()) => Msg::Done(tr!("Lien arrêté : il ne marche plus").into(), false),
+                            Err(e) => Msg::Done(tr!("Impossible d’arrêter le lien : {e}", e = e), true),
                         };
                         let _ = tx.send(m);
                         c2.request_repaint();

@@ -2,6 +2,7 @@
 //! Chaque opération réussie renvoie de quoi l'annuler (Ctrl+Z).
 use crate::fsx::unique_name;
 use crossbeam_channel::{unbounded, Receiver, Sender};
+use socle::tr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -40,25 +41,26 @@ pub enum Undo {
 impl Undo {
     pub fn label(&self) -> String {
         match self {
-            Undo::Created(v) => format!("création de {} élément(s)", v.len()),
-            Undo::Moved(v) => format!("déplacement/renommage de {} élément(s)", v.len()),
-            Undo::Trashed { paths, .. } => format!("mise à la corbeille de {} élément(s)", paths.len()),
+            Undo::Created(v) => tr!("création de {n} élément|création de {n} éléments", n = v.len()),
+            Undo::Moved(v) => tr!("déplacement/renommage de {n} élément|déplacement/renommage de {n} éléments", n = v.len()),
+            Undo::Trashed { paths, .. } => tr!("mise à la corbeille de {n} élément|mise à la corbeille de {n} éléments", n = paths.len()),
         }
     }
 }
 
 impl Op {
+    /// Nom de l'opération (barre de progression, toast de fin), dans la langue du moment.
     fn label(&self) -> &'static str {
         match self {
-            Op::Copy { .. } => "Copie",
-            Op::Move { .. } => "Déplacement",
-            Op::Trash(_) => "Mise à la corbeille",
-            Op::Delete(_) => "Suppression",
-            Op::Zip { .. } => "Compression",
-            Op::Unzip { .. } => "Extraction",
-            Op::Convert { .. } => "Conversion",
-            Op::MoveBack(_) | Op::Restore { .. } | Op::TrashForUndo(_) => "Annulation",
-            Op::Rename(_) => "Renommage",
+            Op::Copy { .. } => tr!("Copie"),
+            Op::Move { .. } => tr!("Déplacement"),
+            Op::Trash(_) => tr!("Mise à la corbeille"),
+            Op::Delete(_) => tr!("Suppression"),
+            Op::Zip { .. } => tr!("Compression"),
+            Op::Unzip { .. } => tr!("Extraction"),
+            Op::Convert { .. } => tr!("Conversion"),
+            Op::MoveBack(_) | Op::Restore { .. } | Op::TrashForUndo(_) => tr!("Annulation"),
+            Op::Rename(_) => tr!("Renommage"),
         }
     }
 }
@@ -114,20 +116,20 @@ fn run(op: Op, ev: &Sender<OpEvent>, cancel: &AtomicBool, ctx: &egui::Context) {
     match op {
         Op::Copy { srcs, dst } | Op::Move { srcs, dst } if srcs.is_empty() || !dst.is_dir() => {
             let _ = dst;
-            errors.push("Destination invalide".into());
+            errors.push(tr!("Destination invalide").into());
         }
         Op::Copy { srcs, dst } => {
             let total = srcs.len();
             let mut created = Vec::new();
             for (i, s) in srcs.iter().enumerate() {
                 if cancel.load(Ordering::Relaxed) {
-                    errors.push("Annulé".into());
+                    errors.push(tr!("Annulé").into());
                     break;
                 }
                 progress(i, total, s);
                 let name = name_of(s);
                 if dst.starts_with(s) {
-                    errors.push(format!("{name} : impossible de copier un dossier dans lui-même"));
+                    errors.push(tr!("{name} : impossible de copier un dossier dans lui-même", name = name));
                     continue;
                 }
                 let target = unique_name(&dst, &name);
@@ -136,7 +138,7 @@ fn run(op: Op, ev: &Sender<OpEvent>, cancel: &AtomicBool, ctx: &egui::Context) {
                         touched.push(target.clone());
                         created.push(target);
                     }
-                    Err(e) => errors.push(format!("{name} : {e}")),
+                    Err(e) => errors.push(tr!("{name} : {e}", name = name, e = e)),
                 }
             }
             if !created.is_empty() {
@@ -153,7 +155,7 @@ fn run(op: Op, ev: &Sender<OpEvent>, cancel: &AtomicBool, ctx: &egui::Context) {
                     continue;
                 }
                 if dst.starts_with(s) {
-                    errors.push(format!("{name} : impossible de déplacer un dossier dans lui-même"));
+                    errors.push(tr!("{name} : impossible de déplacer un dossier dans lui-même", name = name));
                     continue;
                 }
                 let target = unique_name(&dst, &name);
@@ -163,7 +165,7 @@ fn run(op: Op, ev: &Sender<OpEvent>, cancel: &AtomicBool, ctx: &egui::Context) {
                         touched.push(s.clone());
                         moved.push((s.clone(), target));
                     }
-                    Err(e) => errors.push(format!("{name} : {e}")),
+                    Err(e) => errors.push(tr!("{name} : {e}", name = name, e = e)),
                 }
             }
             if !moved.is_empty() {
@@ -227,7 +229,7 @@ fn run(op: Op, ev: &Sender<OpEvent>, cancel: &AtomicBool, ctx: &egui::Context) {
                             .filter(|it| it.time_deleted >= since_s && paths.contains(&it.original_parent.join(&it.name)))
                             .collect();
                         if wanted.is_empty() {
-                            errors.push("introuvable dans la corbeille".into());
+                            errors.push(tr!("introuvable dans la corbeille").into());
                         } else if let Err(e) = os_limited::restore_all(wanted) {
                             errors.push(e.to_string());
                         }
@@ -243,7 +245,7 @@ fn run(op: Op, ev: &Sender<OpEvent>, cancel: &AtomicBool, ctx: &egui::Context) {
                 progress(i, total, p);
                 let r = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
                 if let Err(e) = r {
-                    errors.push(format!("{} : {e}", p.display()));
+                    errors.push(tr!("{name} : {e}", name = p.display(), e = e));
                 }
             }
             touched = paths;
@@ -294,7 +296,7 @@ pub fn move_batch(
         match std::fs::rename(src, &tmp) {
             Ok(()) => temps.push(Some(tmp)),
             Err(e) => {
-                errors.push(format!("{} : {e}", name_of(src)));
+                errors.push(tr!("{name} : {e}", name = name_of(src), e = e));
                 temps.push(None);
             }
         }
@@ -304,14 +306,14 @@ pub fn move_batch(
         let Some(tmp) = tmp else { continue };
         progress(i, total, dst);
         let res = if cancel.load(Ordering::Relaxed) {
-            Err("annulé".to_string())
+            Err(tr!("annulé").to_string())
         } else if std::fs::symlink_metadata(dst).is_ok() {
-            Err(format!("{} existe déjà", name_of(dst)))
+            Err(tr!("{name} existe déjà", name = name_of(dst)))
         } else {
             if let Some(parent) = dst.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            move_any(&tmp, dst, cancel).map_err(|e| format!("{} : {e}", name_of(dst)))
+            move_any(&tmp, dst, cancel).map_err(|e| tr!("{name} : {e}", name = name_of(dst), e = e))
         };
         match res {
             Ok(()) => done.push((src.clone(), dst.clone())),
@@ -349,19 +351,19 @@ fn unzip(zip: &Path, dst: &Path, cancel: &AtomicBool, progress: &dyn Fn(usize, u
         total = total.saturating_add(a.by_index_raw(i).map_err(|e| e.to_string())?.size());
     }
     if total > UNZIP_MAX {
-        return Err(format!("archive trop grosse une fois décompressée ({})", crate::fsx::human_size(total)));
+        return Err(tr!("archive trop grosse une fois décompressée ({taille})", taille = crate::fsx::human_size(total)));
     }
     std::fs::create_dir_all(dst).map_err(|e| e.to_string())?;
     if let Some(free) = free_space(dst) {
         if total > free {
-            return Err(format!("pas assez de place : {} nécessaires, {} libres", crate::fsx::human_size(total), crate::fsx::human_size(free)));
+            return Err(tr!("pas assez de place : {besoin} nécessaires, {libre} libres", besoin = crate::fsx::human_size(total), libre = crate::fsx::human_size(free)));
         }
     }
     let n = a.len();
     let mut buf = vec![0u8; 256 * 1024];
     for i in 0..n {
         if cancel.load(Ordering::Relaxed) {
-            return Err("annulé".into());
+            return Err(tr!("annulé").into());
         }
         let mut e = a.by_index(i).map_err(|e| e.to_string())?;
         let Some(rel) = e.enclosed_name() else { continue }; // « ../ » ou chemin absolu : ignoré
@@ -382,14 +384,14 @@ fn unzip(zip: &Path, dst: &Path, cancel: &AtomicBool, progress: &dyn Fn(usize, u
         let mut left = size;
         loop {
             if cancel.load(Ordering::Relaxed) {
-                return Err("annulé".into());
+                return Err(tr!("annulé").into());
             }
             let k = e.read(&mut buf).map_err(|e| e.to_string())?;
             if k == 0 {
                 break;
             }
             if k as u64 > left {
-                return Err(format!("{} : plus gros qu'annoncé dans l'archive", out.display()));
+                return Err(tr!("{name} : plus gros qu'annoncé dans l'archive", name = out.display()));
             }
             left -= k as u64;
             std::io::Write::write_all(&mut w, &buf[..k]).map_err(|e| e.to_string())?;
@@ -428,7 +430,7 @@ fn copy_dir(src: &Path, dst: &Path, cancel: &AtomicBool) -> std::io::Result<()> 
     std::fs::create_dir_all(dst)?;
     for e in std::fs::read_dir(src)? {
         if cancel.load(Ordering::Relaxed) {
-            return Err(std::io::Error::other("annulé"));
+            return Err(std::io::Error::other(tr!("annulé")));
         }
         let e = e?;
         let ft = e.file_type()?; // sans suivre les liens
@@ -477,7 +479,7 @@ fn zip_files(srcs: &[PathBuf], dst: &Path, cancel: &AtomicBool, progress: &dyn F
     let total = items.len();
     for (i, (p, name)) in items.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
-            return Err(std::io::Error::other("annulé"));
+            return Err(std::io::Error::other(tr!("annulé")));
         }
         if i % 16 == 0 {
             progress(i, total, p);
