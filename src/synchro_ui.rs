@@ -622,9 +622,7 @@ impl App {
                             ui.label(tr!("Fais glisser pour revoir le dossier tel qu’il était :"));
                             ui.add(egui::Slider::new(hours, 0.02..=max_h).logarithmic(true).show_value(false));
                             let t = now - (*hours * 3600.0) as i64;
-                            // (« lundi 03/12 à 14:15 » ; en anglais « Monday, December 3 at 2:15 PM »)
-                            let fmt = if socle::i18n::current() == "fr" { "%A %d/%m à %H:%M" } else { "%A, %B %-d at %-I:%M %p" };
-                            let when = chrono::DateTime::from_timestamp(t, 0).map(|d| d.with_timezone(&chrono::Local).format(fmt).to_string()).unwrap_or_default();
+                            let when = rewind_date(t);
                             ui.label(RichText::new(tr!("État du {quand}", quand = when)).strong());
                             let plan = synchro::plan_restore(vs, t);
                             if plan.is_empty() {
@@ -695,7 +693,16 @@ impl App {
                                     if ui.button(label).clicked() {
                                         if let Some(hub) = &self.sync.hub {
                                             let (c, o) = (ci.c.clone(), other.clone());
-                                            hub.run(&hub_ctx, move |_| synchro::resolve(&c, choice, &o).map(|_| tr!("Conflit réglé (l’autre version est dans la corbeille)").into()));
+                                            hub.run(&hub_ctx, move |_| {
+                                                synchro::resolve(&c, choice, &o).map(|_| {
+                                                    // (« Garder les deux » ne met rien à la corbeille : la copie est renommée)
+                                                    if matches!(choice, Resolve::KeepBoth) {
+                                                        tr!("Conflit réglé : les deux versions sont gardées").into()
+                                                    } else {
+                                                        tr!("Conflit réglé (l’autre version est dans la corbeille)").into()
+                                                    }
+                                                })
+                                            });
                                         }
                                     }
                                 }
@@ -874,4 +881,17 @@ fn real_rel(root: &Path, path: &Path) -> String {
             let n = root.to_string_lossy().trim_end_matches('\\').len();
             path.to_string_lossy().get(n + 1..).unwrap_or("").replace('\\', "/")
         })
+}
+
+/// Date de « Remonter le temps », dans la langue de l'interface : « lundi 03/12 à 14:15 », en
+/// anglais « Monday, December 3 at 2:15 PM » (chrono ne connaît que les noms anglais des jours).
+pub fn rewind_date(t: i64) -> String {
+    use chrono::Datelike;
+    let Some(d) = chrono::DateTime::from_timestamp(t, 0).map(|d| d.with_timezone(&chrono::Local)) else { return String::new() };
+    if socle::i18n::current() == "fr" {
+        const JOURS: [&str; 7] = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+        format!("{} {}", JOURS[d.weekday().num_days_from_monday() as usize], d.format("%d/%m à %H:%M"))
+    } else {
+        d.format("%A, %B %-d at %-I:%M %p").to_string()
+    }
 }

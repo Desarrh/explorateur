@@ -167,6 +167,7 @@ Garder celle de {appareil} = Keep the version from {appareil}
 Garder celle de ce PC = Keep this PC's version
 Garder les deux = Keep both
 Conflit réglé (l’autre version est dans la corbeille) = Conflict resolved (the other version is in the Recycle Bin)
+Conflit réglé : les deux versions sont gardées = Conflict resolved: both versions were kept
 
 # Fenêtre « Synchroniser le dépôt »
 Synchroniser le dépôt « {nom} » = Sync the repo "{nom}"

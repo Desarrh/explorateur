@@ -1716,3 +1716,10 @@ fn anglais_complet() {
     let manque = socle::i18n::missing(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), en);
     assert!(manque.is_empty(), "textes sans anglais : {manque:#?}");
 }
+
+/// « Remonter le temps » : jour de la semaine dans la langue de l'interface (français par défaut).
+#[test]
+fn date_remonter_le_temps_en_francais() {
+    let t = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap().and_hms_opt(14, 15, 0).unwrap().and_local_timezone(chrono::Local).unwrap().timestamp();
+    assert_eq!(crate::synchro_ui::rewind_date(t), "lundi 07/12 à 14:15");
+}
