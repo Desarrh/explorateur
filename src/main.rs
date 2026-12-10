@@ -152,7 +152,7 @@ impl Runner {
                 if let Ok(h) = gfx.window.window_handle() {
                     if let RawWindowHandle::Win32(w) = h.as_raw() {
                         if let Err(e) = winx::drag_files(w.hwnd.get(), &paths) {
-                            app.toast(format!("Glisser impossible : {e}"), true);
+                            app.toast(socle::tr!("Glisser impossible : {e}", e = e), true);
                         }
                     }
                 }
@@ -179,7 +179,7 @@ impl Runner {
                 if let Ok(h) = gfx.window.window_handle() {
                     if let RawWindowHandle::Win32(w) = h.as_raw() {
                         if let Err(e) = winx::native_context_menu(w.hwnd.get(), &paths) {
-                            app.toast(format!("Menu Windows indisponible : {e}"), true);
+                            app.toast(socle::tr!("Menu Windows indisponible : {e}", e = e), true);
                         }
                     }
                 }
@@ -390,7 +390,10 @@ fn main() {
     ctx.set_request_repaint_callback(move |info| {
         let _ = p2.send_event(UserEvent::RepaintAt(Instant::now() + info.delay));
     });
-    let mut runner = Runner { ctx, proxy, gfx: None, app: None, settings: Some(app::Settings::load()), next_repaint: None, instance, started: false, #[cfg(windows)] shellwin: None };
+    let settings = app::Settings::load();
+    // Langue de l'interface (avant la 1re image) : celle des réglages, sinon celle de Windows.
+    socle::i18n::init(&[("en", include_str!("../lang/en.txt"))], &settings.langue);
+    let mut runner = Runner { ctx, proxy, gfx: None, app: None, settings: Some(settings), next_repaint: None, instance, started: false, #[cfg(windows)] shellwin: None };
     let _ = event_loop.run_app(&mut runner);
     let _ = &runner.proxy;
 }

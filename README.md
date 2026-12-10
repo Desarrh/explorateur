@@ -5,7 +5,7 @@
 <p align="center">A fast, lightweight file explorer for Windows, written in Rust.<br>
 Built for working alongside AI coding agents: files that change on disk show up <b>live</b>, without reloading the view.</p>
 
-> The interface is in **French** (the code comments too). Everything below explains what it does.
+> The interface is available in **English** and **French** (code comments are in French). See [Languages](#languages).
 
 ## Download
 
@@ -62,7 +62,7 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
 - **Global search, Everything-style without a service**: all file names of fixed drives in one compact
   lowercase arena (~40 bytes per file), searched with a single `memmem` pass; the real file-name case is
   read back only for the handful of results shown. (Everything stays live by reading the NTFS USN journal
-  from an admin service; here the index is rebuilt at startup and every 6 hours, and the *Récents* tab
+  from an admin service; here the index is rebuilt at startup and every 6 hours, and the *Recent* tab
   covers the gap live. Never indexed: `Windows`, `WinSxS`, `.git`, `$Recycle.Bin`, `System Volume Information`
   and build folders such as `target`, `node_modules`, `obj`; removable and network drives are skipped.)
 - **Thumbnails** are decoded on 2–4 worker threads: almost every image format (PNG, JPEG, WebP, AVIF, TIFF,
@@ -84,12 +84,12 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
 - Go to (<kbd>Ctrl</kbd>+<kbd>P</kbd>): fuzzy search over your frequent/recent folders **and every file on your drives**
 - Fuzzy filter in the current folder (with history autocomplete), or recursive search that respects `.gitignore`
 - Address bar autocomplete (sub-folders and frequent folders); command palette <kbd>Ctrl</kbd>+<kbd>K</kbd> with every action
-- **Recent files everywhere**: a *Récents* tab listing the 300 files modified last on all your fixed drives
+- **Recent files everywhere**: a *Recent* tab listing the 300 files modified last on all your fixed drives
   (exports, captures, downloads), live. Skips AppData, ProgramData, Program Files, Steam libraries, temp, hidden
   and build folders, and `.log` / `.tmp` / `.part` files. Only there while "Recherche dans tous les disques" is on.
 - **Disk-space map** (<kbd>Ctrl</kbd>+<kbd>3</kbd>), WizTree-style: the folder as nested rectangles sized by what they take,
   colored by type; click to dive in, right-click to open, show or send to the recycle bin
-- **Color labels**: right-click → *Couleur* to tint a file or folder (8 colors readable in both themes); the color
+- **Color labels**: right-click → *Color* to tint a file or folder (8 colors readable in both themes); the color
   follows the item when it is renamed or moved from the app
 - **Your own sidebar**: remove any quick-access entry (defaults included), add folders by right-click or by dragging
   them onto the section title, reorder by dragging, restore the defaults; pinned folders live in **named,
@@ -120,12 +120,12 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
   temporary index: your index, branch and history are never touched, but `.git/objects` gets unreferenced objects
   (up to 5,000 files / 256 MB for the first snapshot; `git gc` removes them). Files over 64 MB are not restored.
 
-**Folder sync between PCs** (`⋯` menu → *Synchro de dossiers entre PC*)
+**Folder sync between PCs** (`⋯` menu → *Turn on folder sync between PCs*)
 - Keeps any folder in sync between your PCs, a teammate's PC and an always-on NAS, end-to-end encrypted, through
   direct connections or relays when the routers are in the way. Driven by [Syncthing](https://syncthing.net), which
   the app downloads once from its official GitHub releases (SHA-256 checked) and runs hidden, starts with Windows,
   restarts after a crash and updates itself: there is nothing to relaunch by hand.
-- Right-click a folder → *Synchroniser ce dossier*. Invite anyone with a code valid for 24 hours; you then accept
+- Right-click a folder → *Sync this folder*. Invite anyone with a code valid for 24 hours; you then accept
   or refuse their request, and can remove a device's access at any time. Add a NAS by its Syncthing device ID.
 - **Previous versions are kept for a year** (staggered: every 30 s for the first hour, hourly for a day, daily for
   a month, weekly after that). **Rewind a folder**: a slider shows which files would go back to how they were at
@@ -135,22 +135,22 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
 - **Git repositories**: on a folder that is a Git repo, the app lists what Git ignores (logs, test results, data)
   with sizes and lets you pick; only those are synced, never the code, `.git`, dependencies, build folders or
   secrets (`.env`, keys). GitHub keeps the code, the sync keeps the big files: no clash. Invites carry the same rules.
-- *Déplacer dans la synchro*: move a folder (e.g. a project's results) into a synced folder and leave a junction
+- *Move into sync*: move a folder (e.g. a project's results) into a synced folder and leave a junction
   in its place, so the programs writing there change nothing; merges with what the other PC already sent.
-- A discreet message when big files arrive from another PC, and *Télécharger en priorité* on a file still on its way.
+- A discreet message when big files arrive from another PC, and *Download first* on a file still on its way.
 - Status badges on every synced file (up to date, syncing, conflict, excluded), the PC that last changed it in the
-  preview pane, right-click → *Ne pas synchroniser* for a sub-folder.
+  preview pane, right-click → *Don't sync* for a sub-folder.
 - Without Syncthing (not installed, stopped, crashed) the explorer works as usual. Usage reporting and crash
   reports are turned off. Details: [docs/SYNCHRO-FAISABILITE.md](docs/SYNCHRO-FAISABILITE.md) (French).
 
-**Send by link** (SwissTransfer-style, right-click → *Envoyer par lien…*)
+**Send via link** (SwissTransfer-style, right-click → *Send via link…*)
 - Anyone gets the files with a plain browser while your PC is on, even with the explorer closed: a small built-in
   server (localhost only, no firewall prompt) behind a Cloudflare quick tunnel (no account, `cloudflared` downloaded
   once from its GitHub releases, SHA-256 checked). Links last 24 h by default (7 days, 30 days or no limit), optional
-  password, resumable downloads, download counter, QR code, *Mes liens d'envoi* to copy or stop a link.
+  password, resumable downloads, download counter, QR code, *My shared links* to copy or stop a link.
 - The address changes if the PC restarts, and Cloudflare sees the files pass (like SwissTransfer): for confidential
   data, use folder sync. Details: [docs/PARTAGE-FAISABILITE.md](docs/PARTAGE-FAISABILITE.md) (French).
-- Android phones join the folder sync by scanning a QR code with Syncthing-Fork (*Appareils* window).
+- Android phones join the folder sync by scanning a QR code with Syncthing-Fork (*Devices and access…* window).
 
 **Windows integration**
 - Can become the default file explorer (`⋯` menu): <kbd>Win</kbd>+<kbd>E</kbd> and folders opened from the desktop
@@ -169,6 +169,19 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
   the previous one automatically, and is not offered again
 
 Press <kbd>F1</kbd> in the app for all keyboard shortcuts.
+
+## Languages
+
+The whole interface is in **English** and **French**: menus, the command palette (<kbd>Ctrl</kbd>+<kbd>K</kbd>),
+keyboard shortcuts help (<kbd>F1</kbd>), dialogs, notifications, file types, sizes and dates, and the download page
+that *Send via link* serves to the recipient. By default it follows the Windows display language (French if Windows
+is in French, English otherwise). To switch, use `⋯` menu → *Language*, or <kbd>Ctrl</kbd>+<kbd>K</kbd> →
+*Language: English* / *Langue : Français*. The change applies right away, with no restart. Keyboard shortcuts are
+the same in both languages.
+
+The English was written by hand, using File Explorer's own terms (*Recycle Bin*, *Quick access*, *Properties*…).
+Translations live in [`lang/en.txt`](lang/en.txt) (one line per text: `French = English`), compiled into the exe; a
+test makes sure every text in the interface has its English version.
 
 ## Build from source
 
@@ -218,7 +231,7 @@ Shared code (theme, icons, widgets, image decoders, settings, single instance, s
 
 - Windows only.
 - The global index is rebuilt every 6 hours: a file created since may be missing from <kbd>Ctrl</kbd>+<kbd>P</kbd>
-  (the *Récents* tab, on the other hand, is live).
+  (the *Recent* tab, on the other hand, is live).
 - Recursive search stops at 20,000 results; <kbd>Enter</kbd> opens at most 16 selected items; diffs are cut at
   20,000 lines.
 - No built-in video playback (the preview shows a frame; click to play in your player or in Lecteur universel).

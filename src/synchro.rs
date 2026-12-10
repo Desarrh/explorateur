@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+use socle::tr;
 
 const NO_WINDOW: u32 = 0x0800_0000;
 const NEW_GROUP: u32 = 0x0000_0200;
@@ -74,8 +75,8 @@ fn curl() -> std::process::Command {
 
 /// Dernière release Windows 64 bits de Syncthing : (tag, adresse, sha256).
 pub fn parse_release(json: &[u8]) -> Result<(String, String, String), String> {
-    let v: Value = serde_json::from_slice(json).map_err(|_| "réponse GitHub illisible".to_string())?;
-    let tag = v["tag_name"].as_str().ok_or("aucune release de Syncthing")?.to_string();
+    let v: Value = serde_json::from_slice(json).map_err(|_| tr!("réponse GitHub illisible").to_string())?;
+    let tag = v["tag_name"].as_str().ok_or(tr!("aucune release de Syncthing"))?.to_string();
     let asset = v["assets"]
         .as_array()
         .and_then(|a| {
@@ -84,16 +85,16 @@ pub fn parse_release(json: &[u8]) -> Result<(String, String, String), String> {
                 n.starts_with("syncthing-windows-amd64-") && n.ends_with(".zip")
             })
         })
-        .ok_or("pas de version Windows dans la release de Syncthing")?;
+        .ok_or(tr!("pas de version Windows dans la release de Syncthing"))?;
     let url = asset["browser_download_url"].as_str().unwrap_or("").to_string();
     if !url.starts_with("https://github.com/syncthing/") {
-        return Err(format!("adresse refusée : {url}"));
+        return Err(tr!("adresse refusée : {url}", url = url));
     }
     let sha = asset["digest"]
         .as_str()
         .and_then(|d| d.strip_prefix("sha256:"))
         .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or("release sans empreinte SHA-256 : refusée")?
+        .ok_or(tr!("release sans empreinte SHA-256 : refusée"))?
         .to_ascii_lowercase();
     Ok((tag, url, sha))
 }
@@ -110,7 +111,7 @@ fn sha256_file(p: &Path) -> Result<String, String> {
 pub fn extract_exe(zip_path: &Path, out: &Path) -> Result<(), String> {
     const MAX: u64 = 300 * 1024 * 1024;
     let f = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
-    let mut z = zip::ZipArchive::new(f).map_err(|e| format!("zip invalide : {e}"))?;
+    let mut z = zip::ZipArchive::new(f).map_err(|e| tr!("zip invalide : {e}", e = e))?;
     for i in 0..z.len() {
         let mut e = z.by_index(i).map_err(|e| e.to_string())?;
         let is_exe = e.enclosed_name().and_then(|n| n.file_name().map(|f| f.eq_ignore_ascii_case("syncthing.exe"))).unwrap_or(false);
@@ -125,12 +126,12 @@ pub fn extract_exe(zip_path: &Path, out: &Path) -> Result<(), String> {
         let mz = std::fs::File::open(&tmp).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"MZ";
         if n > MAX || !mz {
             let _ = std::fs::remove_file(&tmp);
-            return Err("le zip de Syncthing ne contient pas un exe valide".into());
+            return Err(tr!("le zip de Syncthing ne contient pas un exe valide").into());
         }
         let _ = std::fs::remove_file(out);
         return std::fs::rename(&tmp, out).map_err(|e| e.to_string());
     }
-    Err("syncthing.exe absent du zip".into())
+    Err(tr!("syncthing.exe absent du zip").into())
 }
 
 /// Télécharge Syncthing (bloquant, à appeler sur un thread). Rien si l'exe est déjà là.
@@ -144,9 +145,9 @@ pub fn install(dir: &Path) -> Result<(), String> {
         .args(["-sL", "--max-time", "20", "-H", "User-Agent: explorateur-synchro", "-H", "Accept: application/vnd.github+json", "--"])
         .arg("https://api.github.com/repos/syncthing/syncthing/releases/latest")
         .output()
-        .map_err(|e| format!("curl introuvable : {e}"))?;
+        .map_err(|e| tr!("curl introuvable : {e}", e = e))?;
     if !out.status.success() {
-        return Err("pas de connexion à GitHub".into());
+        return Err(tr!("pas de connexion à GitHub").into());
     }
     let (_, url, sha) = parse_release(&out.stdout)?;
     let zip_path = dir.join("telechargement.zip");
@@ -159,11 +160,11 @@ pub fn install(dir: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     if !st.success() {
         let _ = std::fs::remove_file(&zip_path);
-        return Err("téléchargement de Syncthing échoué".into());
+        return Err(tr!("téléchargement de Syncthing échoué").into());
     }
     let got = sha256_file(&zip_path)?;
     let r = if got != sha {
-        Err("empreinte SHA-256 différente : téléchargement refusé".to_string())
+        Err(tr!("empreinte SHA-256 différente : téléchargement refusé").to_string())
     } else {
         extract_exe(&zip_path, &exe)
     };
@@ -229,8 +230,8 @@ pub fn prepare_home(exe: &Path, home: &Path, net: Net) -> Result<(), String> {
     c.arg("generate").arg(format!("--home={}", home.display())).arg("--no-port-probing");
     c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     no_window(&mut c);
-    let st = c.status().map_err(|e| format!("Syncthing ne démarre pas : {e}"))?;
-    let xml = std::fs::read_to_string(&cfg).map_err(|_| format!("Syncthing n'a pas créé sa config ({st})"))?;
+    let st = c.status().map_err(|e| tr!("Syncthing ne démarre pas : {e}", e = e))?;
+    let xml = std::fs::read_to_string(&cfg).map_err(|_| tr!("Syncthing n'a pas créé sa config ({st})", st = st))?;
     std::fs::write(&cfg, patch_config(&xml, free_port(), net)).map_err(|e| e.to_string())
 }
 
@@ -277,9 +278,9 @@ pub fn enc(s: &str) -> String {
 
 /// Réponse HTTP brute → (code, corps).
 pub fn parse_response(buf: &[u8]) -> Result<(u16, &[u8]), String> {
-    let end = buf.windows(4).position(|w| w == b"\r\n\r\n").ok_or("réponse de Syncthing coupée")?;
+    let end = buf.windows(4).position(|w| w == b"\r\n\r\n").ok_or(tr!("réponse de Syncthing coupée"))?;
     let head = String::from_utf8_lossy(&buf[..end]);
-    let code = head.split_whitespace().nth(1).and_then(|c| c.parse().ok()).ok_or("réponse de Syncthing illisible")?;
+    let code = head.split_whitespace().nth(1).and_then(|c| c.parse().ok()).ok_or(tr!("réponse de Syncthing illisible"))?;
     Ok((code, &buf[end + 4..]))
 }
 
@@ -287,7 +288,7 @@ impl Api {
     /// Appel bloquant (127.0.0.1 seulement). Corps vide → `Value::Null`.
     pub fn call(&self, method: &str, path: &str, body: Option<&Value>, timeout: Duration) -> Result<Value, String> {
         let addr = SocketAddr::from(([127, 0, 0, 1], self.port));
-        let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(800)).map_err(|_| "Syncthing ne répond pas".to_string())?;
+        let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(800)).map_err(|_| tr!("Syncthing ne répond pas").to_string())?;
         let _ = s.set_read_timeout(Some(timeout));
         let _ = s.set_write_timeout(Some(Duration::from_secs(5)));
         let body = body.map(|b| b.to_string()).unwrap_or_default();
@@ -298,11 +299,11 @@ impl Api {
         );
         s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
         let mut buf = Vec::new();
-        s.read_to_end(&mut buf).map_err(|e| format!("Syncthing : {e}"))?;
+        s.read_to_end(&mut buf).map_err(|e| tr!("Syncthing : {e}", e = e))?;
         let (code, data) = parse_response(&buf)?;
         if !(200..300).contains(&code) {
             let msg = String::from_utf8_lossy(data).trim().to_string();
-            return Err(format!("Syncthing a refusé ({code}) : {msg}"));
+            return Err(tr!("Syncthing a refusé ({code}) : {msg}", code = code, msg = msg));
         }
         if data.iter().all(|b| b.is_ascii_whitespace()) {
             return Ok(Value::Null);
@@ -338,7 +339,7 @@ pub fn start(exe: &Path, home: &Path) -> Result<(), String> {
         use std::os::windows::process::CommandExt;
         c.creation_flags(NO_WINDOW | NEW_GROUP);
     }
-    c.spawn().map(|_| ()).map_err(|e| format!("Syncthing ne démarre pas : {e}"))
+    c.spawn().map(|_| ()).map_err(|e| tr!("Syncthing ne démarre pas : {e}", e = e))
 }
 
 /// Installe si besoin, prépare la config, démarre si arrêté, attend que l'API réponde (≤ 20 s).
@@ -346,7 +347,7 @@ pub fn ensure_running(dir: &Path, net: Net) -> Result<Api, String> {
     install(dir)?;
     let (exe, home) = (exe_in(dir), home_in(dir));
     prepare_home(&exe, &home, net)?;
-    let api = api_in(&home).ok_or("config de Syncthing illisible")?;
+    let api = api_in(&home).ok_or(tr!("config de Syncthing illisible"))?;
     if api.is_up() {
         return Ok(api);
     }
@@ -358,7 +359,7 @@ pub fn ensure_running(dir: &Path, net: Net) -> Result<Api, String> {
             return Ok(api);
         }
     }
-    Err("Syncthing ne répond pas après 20 s".into())
+    Err(tr!("Syncthing ne répond pas après 20 s").into())
 }
 
 /// Réglages de débit appliqués aussi aux dossiers et appareils créés avant eux (sans effet s'ils y sont).
@@ -407,9 +408,9 @@ pub fn autostart_at(key: &str) -> Option<String> {
 pub fn set_autostart(on: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     if on && (crate::winx::default_explorer::is_dev_build(&exe) || crate::winx::virtualized()) {
-        return Err("version de développement : démarrage automatique non inscrit".into());
+        return Err(tr!("version de développement : démarrage automatique non inscrit").into());
     }
-    if set_autostart_at(RUN_KEY, &exe.to_string_lossy(), on) { Ok(()) } else { Err("écriture du registre refusée".into()) }
+    if set_autostart_at(RUN_KEY, &exe.to_string_lossy(), on) { Ok(()) } else { Err(tr!("écriture du registre refusée").into()) }
 }
 
 // ---------- État ----------
@@ -469,7 +470,7 @@ impl Snapshot {
     }
     pub fn device_name(&self, id_or_short: &str) -> String {
         if !self.my_id.is_empty() && self.my_id.starts_with(id_or_short) {
-            return format!("{} (ce PC)", self.my_name);
+            return tr!("{nom} (ce PC)", nom = self.my_name);
         }
         self.devices
             .iter()
@@ -666,9 +667,9 @@ pub fn git_ignored(root: &Path) -> Result<Vec<RepoItem>, String> {
     let mut c = std::process::Command::new("git");
     c.arg("-C").arg(root).args(["--no-optional-locks", "status", "--ignored", "--porcelain=v1", "-z"]);
     no_window(&mut c);
-    let out = c.output().map_err(|_| "git introuvable".to_string())?;
+    let out = c.output().map_err(|_| tr!("git introuvable").to_string())?;
     if !out.status.success() {
-        return Err("ce dossier n'est pas un dépôt Git lisible".into());
+        return Err(tr!("ce dossier n'est pas un dépôt Git lisible").into());
     }
     let mut items: Vec<RepoItem> = String::from_utf8_lossy(&out.stdout)
         .split('\0')
@@ -735,7 +736,7 @@ fn merge_into(src: &Path, dest: &Path) -> Result<usize, String> {
         let (from, to) = (e.path(), dest.join(e.file_name()));
         let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
         if !to.exists() {
-            std::fs::rename(&from, &to).map_err(|e| format!("{} : {e}", from.display()))?;
+            std::fs::rename(&from, &to).map_err(|e| tr!("{chemin} : {e}", chemin = from.display(), e = e))?;
         } else if is_dir && to.is_dir() {
             renamed += merge_into(&from, &to)?;
             let _ = std::fs::remove_dir(&from);
@@ -743,12 +744,13 @@ fn merge_into(src: &Path, dest: &Path) -> Result<usize, String> {
             let stem = to.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             let ext = to.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
             let mut n = 1;
-            let mut alt = dest.join(format!("{stem} (de ce PC){ext}"));
+            // (nom montré à l'utilisateur : dans sa langue)
+            let mut alt = dest.join(tr!("{stem} (de ce PC){ext}", stem = stem, ext = ext));
             while alt.exists() {
                 n += 1;
-                alt = dest.join(format!("{stem} (de ce PC) {n}{ext}"));
+                alt = dest.join(tr!("{stem} (de ce PC) {n}{ext}", stem = stem, n = n, ext = ext));
             }
-            std::fs::rename(&from, &alt).map_err(|e| format!("{} : {e}", from.display()))?;
+            std::fs::rename(&from, &alt).map_err(|e| tr!("{chemin} : {e}", chemin = from.display(), e = e))?;
             renamed += 1;
         }
     }
@@ -763,7 +765,7 @@ pub fn junction(link: &Path, target: &Path) -> Result<(), String> {
     no_window(&mut c);
     match c.status() {
         Ok(st) if st.success() && is_link(link) => Ok(()),
-        _ => Err("raccourci (jonction) impossible à créer".into()),
+        _ => Err(tr!("raccourci (jonction) impossible à créer").into()),
     }
 }
 
@@ -772,32 +774,32 @@ pub fn junction(link: &Path, target: &Path) -> Result<(), String> {
 /// (données reçues de l'autre PC), les contenus sont fusionnés sans rien écraser.
 pub fn move_into_sync(src: &Path, dest: &Path) -> Result<usize, String> {
     if !src.is_dir() || is_link(src) {
-        return Err("ce n'est pas un dossier ordinaire (déjà un raccourci ?)".into());
+        return Err(tr!("ce n'est pas un dossier ordinaire (déjà un raccourci ?)").into());
     }
     if drive(src) != drive(dest) {
-        return Err("le dossier synchronisé doit être sur le même disque".into());
+        return Err(tr!("le dossier synchronisé doit être sur le même disque").into());
     }
     let (ls, ld) = (src.to_string_lossy().to_lowercase(), dest.to_string_lossy().to_lowercase());
     if ld.starts_with(&format!("{ls}\\")) || ls.starts_with(&format!("{ld}\\")) || ls == ld {
-        return Err("l'un des dossiers contient l'autre".into());
+        return Err(tr!("l'un des dossiers contient l'autre").into());
     }
     let renamed = if dest.exists() {
         let n = merge_into(src, dest)?;
-        std::fs::remove_dir(src).map_err(|e| format!("{} n'a pas pu être vidé : {e}", src.display()))?;
+        std::fs::remove_dir(src).map_err(|e| tr!("{chemin} n'a pas pu être vidé : {e}", chemin = src.display(), e = e))?;
         n
     } else {
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        std::fs::rename(src, dest).map_err(|e| format!("déplacement impossible (un fichier est ouvert ?) : {e}"))?;
+        std::fs::rename(src, dest).map_err(|e| tr!("déplacement impossible (un fichier est ouvert ?) : {e}", e = e))?;
         0
     };
     if let Err(e) = junction(src, dest) {
         // Rien n'est perdu : tout est dans `dest`. Sans fusion, on remet le dossier à sa place.
         if renamed == 0 && !src.exists() && std::fs::rename(dest, src).is_ok() {
-            return Err(format!("{e} : dossier remis à sa place"));
+            return Err(tr!("{e} : dossier remis à sa place", e = e));
         }
-        return Err(format!("{e} : les fichiers sont dans {}", dest.display()));
+        return Err(tr!("{e} : les fichiers sont dans {chemin}", e = e, chemin = dest.display()));
     }
     Ok(renamed)
 }
@@ -831,7 +833,7 @@ pub fn share(api: &Api, folder: &str, device: &str, name: &str) -> Result<(), St
     add_device(api, device, name, &[])?;
     let path = format!("/rest/config/folders/{}", enc(folder));
     let mut f = api.get(&path)?;
-    let devs = f["devices"].as_array_mut().ok_or("dossier inconnu")?;
+    let devs = f["devices"].as_array_mut().ok_or(tr!("dossier inconnu"))?;
     if !devs.iter().any(|d| d["deviceID"] == device) {
         devs.push(json!({"deviceID": device}));
     }
@@ -862,15 +864,15 @@ pub fn refuse(api: &Api, device: &str) -> Result<(), String> {
 /// Vérifie et normalise un code d'appareil Syncthing.
 pub fn check_device_id(api: &Api, id: &str) -> Result<String, String> {
     let v = api.get(&format!("/rest/svc/deviceid?id={}", enc(id.trim())))?;
-    v["id"].as_str().map(String::from).ok_or_else(|| "code d'appareil invalide".into())
+    v["id"].as_str().map(String::from).ok_or_else(|| tr!("code d'appareil invalide").into())
 }
 
 /// Rejoint un dossier partagé à partir d'une invitation, dans `path`.
 pub fn join(api: &Api, inv: &Invite, path: &Path, addresses: &[String]) -> Result<(), String> {
     add_device(api, &inv.d, &inv.n, addresses)?;
-    std::fs::create_dir_all(path).map_err(|e| format!("dossier impossible à créer : {e}"))?;
+    std::fs::create_dir_all(path).map_err(|e| tr!("dossier impossible à créer : {e}", e = e))?;
     if api.get(&format!("/rest/config/folders/{}", enc(&inv.f))).is_ok() {
-        return Err("ce dossier est déjà synchronisé sur ce PC".into());
+        return Err(tr!("ce dossier est déjà synchronisé sur ce PC").into());
     }
     create_folder(api, folder_body(api, &inv.f, &inv.l, path, std::slice::from_ref(&inv.d))?, &inv.i)
 }
@@ -966,11 +968,11 @@ impl Invite {
     }
     /// Lit un code, même collé au milieu d'un message.
     pub fn decode(text: &str) -> Result<Invite, String> {
-        let i = text.find(INVITE_PREFIX).ok_or("ce n'est pas un code d'invitation de l'explorateur")?;
+        let i = text.find(INVITE_PREFIX).ok_or(tr!("ce n'est pas un code d'invitation de l'explorateur"))?;
         let body: String = text[i + INVITE_PREFIX.len()..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
-        let inv: Invite = unb64(&body).and_then(|b| serde_json::from_slice(&b).ok()).ok_or("code d'invitation abîmé (copié en entier ?)")?;
+        let inv: Invite = unb64(&body).and_then(|b| serde_json::from_slice(&b).ok()).ok_or(tr!("code d'invitation abîmé (copié en entier ?)"))?;
         if inv.e < now() {
-            return Err("cette invitation a expiré : demande-en une nouvelle".into());
+            return Err(tr!("cette invitation a expiré : demande-en une nouvelle").into());
         }
         Ok(inv)
     }
@@ -1039,7 +1041,7 @@ pub fn plan_restore(vs: &Versions, t: i64) -> Vec<(String, Version)> {
 pub fn restore(api: &Api, folder: &str, files: &[(String, Version)]) -> Result<Vec<String>, String> {
     let body: serde_json::Map<String, Value> = files.iter().map(|(f, v)| (f.clone(), json!(v.version_time))).collect();
     let r = api.send("POST", &format!("/rest/folder/versions?folder={}", enc(folder)), &Value::Object(body))?;
-    Ok(r.as_object().into_iter().flatten().map(|(f, e)| format!("{f} : {}", e.as_str().unwrap_or("erreur"))).collect())
+    Ok(r.as_object().into_iter().flatten().map(|(f, e)| tr!("{chemin} : {e}", chemin = f, e = e.as_str().unwrap_or(tr!("erreur")))).collect())
 }
 
 // ---------- Conflits ----------
@@ -1123,10 +1125,11 @@ pub fn resolve(c: &Conflict, choice: Resolve, device_name: &str) -> Result<(), S
             let stem = c.original.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             let ext = c.original.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
             let clean: String = device_name.chars().filter(|c| !r#"\/:*?"<>|"#.contains(*c)).collect();
-            let mut target = c.original.with_file_name(format!("{stem} (de {clean}){ext}"));
+            // (nom montré à l'utilisateur : dans sa langue)
+            let mut target = c.original.with_file_name(tr!("{stem} (de {appareil}){ext}", stem = stem, appareil = clean, ext = ext));
             let mut n = 2;
             while target.exists() {
-                target = c.original.with_file_name(format!("{stem} (de {clean}) {n}{ext}"));
+                target = c.original.with_file_name(tr!("{stem} (de {appareil}) {n}{ext}", stem = stem, appareil = clean, n = n, ext = ext));
                 n += 1;
             }
             std::fs::rename(&c.copy, &target).map_err(|e| e.to_string())
@@ -1223,7 +1226,7 @@ impl Hub {
         std::thread::spawn(move || {
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| watch(&d2, net, &t2, &s2, &ctx)));
             if r.is_err() {
-                let _ = t2.send(Msg::Down("le suivi de la synchro s'est arrêté".into()));
+                let _ = t2.send(Msg::Down(tr!("le suivi de la synchro s'est arrêté").into()));
             }
         });
         Hub { tx, rx, stop, dir }
@@ -1242,7 +1245,7 @@ impl Hub {
                     Ok(m) => Msg::Done(m, false),
                     Err(e) => Msg::Done(e, true),
                 },
-                None => Msg::Done("la synchro n'est pas prête".into(), true),
+                None => Msg::Done(tr!("la synchro n'est pas prête").into(), true),
             };
             let _ = tx.send(msg);
             ctx.request_repaint();

@@ -1,7 +1,7 @@
 # Explorateur — stack technique (document de référence)
 
 Doc de référence du projet. La présentation publique (en anglais, avec les performances) est dans [README.md](README.md).
-Tout ce qui suit est relevé dans le code de `main` (version 0.3.9). Rapports de relecture (EGM) dans `egm/`,
+Tout ce qui suit est relevé dans le code de `main` (version 0.4.0). Rapports de relecture (EGM) dans `egm/`,
 hors dépôt.
 
 ## 1. But et direction
@@ -37,7 +37,7 @@ hors dépôt.
 | Fenêtre / entrées | `winit` 0.30.13 + `egui-winit` 0.37.0 (features `clipboard`, `links`), boucle d'événements écrite à la main (pas d'eframe : eframe impose un contexte GPU, et il faut garder la main sur le moment où l'on redessine pour rester à 0 % au repos) |
 | Rendu | CPU : `hdrshot-egui-backend` 0.2.0 (rastériseur egui logiciel, cache par tuiles de 64 px, crate `egui_software_backend`) + `softbuffer` 0.4.8 (présentation GDI). Ordre des pixels `Bgra`. Pourquoi : un contexte OpenGL/DirectX coûte ~150 Mo de mémoire pilote à lui seul. Repli si la crate tierce casse : la forker (petite, sans dépendance lourde), ou revenir à `egui_glow` en acceptant ~150 Mo de plus |
 | Fichiers | `notify` 8.2.2 (suivi live), `trash` 5.4.0 (corbeille + restauration), `open` 5.4.5, `zip` 9.7.3 (deflate), `ignore` 0.4.34 (parcours ripgrep, `.gitignore`), `rayon` 1.12.0, `memchr` 2.8.3 |
-| Socle commun | [`socle`](https://github.com/Desarrh/socle) v0.1.6 (tag git ; pour développer le socle en même temps, renommer `.cargo/config.toml.off` en `config.toml`, qui le remplace par `../socle` — fichier ignoré par git), features `ui images img-svg img-wic settings crash instance update testmode` : thème, icônes vectorielles, composants (champ avec autocomplétion, palette Ctrl+K, aide F1, contrôle segmenté), recherche floue, raccourcis (`keys`), miniatures + cache disque, réglages, journal de plantage, instance unique, mise à jour |
+| Socle commun | [`socle`](https://github.com/Desarrh/socle) v0.1.7 (tag git ; pour développer le socle en même temps, renommer `.cargo/config.toml.off` en `config.toml`, qui le remplace par `../socle` — fichier ignoré par git), features `ui images img-svg img-wic settings crash instance update testmode` : thème, icônes vectorielles, composants (champ avec autocomplétion, palette Ctrl+K, aide F1, contrôle segmenté), recherche floue, raccourcis (`keys`), miniatures + cache disque, réglages, journal de plantage, instance unique, mise à jour |
 | Images | décodeurs du socle (`socle::images` : png, jpeg, gif, webp, bmp, ico, tiff, qoi, tga, dds (BC1-3), hdr, psd/psb, svg, aperçus RAW, + tout ce que WIC sait lire : HEIC, AVIF…) ; pas d'EXR ni de JXL (features `img-exr` / `img-jxl` du socle non activées) ; `image` 0.25.10 reste pour l'icône de fenêtre et les tests |
 | Divers | `crossbeam-channel` 0.5.17, `serde`/`serde_json` 1, `chrono` 0.4.45, `dirs` 7.0.0, `regex` 1.13.2, `bytemuck` 1 |
 | API Windows | `windows-sys` 0.61.2 (FindFirstFileExW, GetDiskFreeSpaceExW, presse-papiers CF_HDROP, registre, ShellExecuteExW « properties », GetAsyncKeyState) et `windows` 0.62, comme le socle (IShellItemImageFactory pour les miniatures, IContextMenu/2/3 + SetWindowSubclass pour le menu natif, GDI) |
@@ -107,6 +107,23 @@ l'explorateur par défaut).
 surlignages (8 s), toasts, vue Dev (« il y a N s » : chaque seconde la 1re minute, toutes les 30 s jusqu'à 1 h).
 Les événements disque ignorés par `.gitignore` sont écartés avant tout accès au disque.
 Repaint demandé par les threads via `ctx.request_repaint()` → `EventLoopProxy`.
+
+### Traduction (français + anglais, v0.4.0)
+
+- `socle::i18n` (socle v0.1.7) : la clé est le texte français, entouré de `socle::tr!` (`tr!("Nouveau dossier")`,
+  `tr!("{n} élément|{n} éléments", n = k)`) ; l'anglais est dans `lang/en.txt` (`français = English`, anglais
+  américain écrit à la main, vocabulaire de File Explorer), compilé dans l'exe. Un texte absent reste en français.
+- Langue : réglage `langue` (`""` = celle de Windows, `"fr"`, `"en"`), `i18n::init` dans `main` avant la 1re image ;
+  choix dans le menu ⋯ (« Langue ») ou Ctrl+K (« Langue : English »), immédiat, sans redémarrage. Le serveur
+  d'envoi par lien (`--partage`) relit la langue toutes les 15 s pour la page du destinataire.
+- Ce qui n'est **pas** traduit : clés et valeurs enregistrées (noms de l'accès rapide et groupe « Épinglés » :
+  traduits seulement à l'affichage, `places::quick_name` / `group_name`), ids de commandes, arguments git /
+  Syncthing / curl, registre, journaux, nom de l'app « Explorateur ».
+- Tailles, dates et types de fichiers (`fsx.rs`) : choisis selon `i18n::current()` sans passer par la table (point
+  décimal et KB / MB / GB, « File folder », « Text Document »…), sans allocation de plus en français.
+- Tests : `tests::anglais_complet` (`i18n::check` + `i18n::missing` : tout `tr!("…")` du code a son anglais) ;
+  captures sans fenêtre en anglais avec `CAPTURE_LANG=en`. Un texte passé par une constante (`app::NOM_INTERDIT`,
+  `app::LECTEUR_ABSENT`) est ajouté à la main à la table.
 
 ## 4. Direction artistique
 

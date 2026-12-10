@@ -476,6 +476,8 @@ pub fn capture_png(
     use egui_software_backend::{BufferMutRef, ColorFieldOrder, EguiSoftwareRender};
     // Mode test : nom d'app à part (journal de plantage, cache), jamais l'état de l'utilisateur.
     unsafe { std::env::set_var("SOCLE_TEST", "1") };
+    // CAPTURE_LANG=en : capture en anglais (sinon français)
+    socle::i18n::init(&[("en", include_str!("../lang/en.txt"))], &std::env::var("CAPTURE_LANG").unwrap_or_else(|_| "fr".into()));
     let mut buf = vec![[0u8; 4]; w * h];
     let mut renderer = EguiSoftwareRender::new(ColorFieldOrder::Rgba);
     let ctx = egui::Context::default();
@@ -1704,4 +1706,20 @@ fn depot_deplacer_ou_copier() {
     // Maj → toujours déplacer ; Ctrl → toujours copier
     assert!(drop_moves(&autre, &dst, true, false));
     assert!(!drop_moves(&meme, &dst, false, true));
+}
+
+/// Tous les textes de l'interface ont leur anglais (`lang/en.txt`), au bon format.
+#[test]
+fn anglais_complet() {
+    let en = include_str!("../lang/en.txt");
+    socle::i18n::check(en).unwrap_or_else(|e| panic!("{e:#?}"));
+    let manque = socle::i18n::missing(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), en);
+    assert!(manque.is_empty(), "textes sans anglais : {manque:#?}");
+}
+
+/// « Remonter le temps » : jour de la semaine dans la langue de l'interface (français par défaut).
+#[test]
+fn date_remonter_le_temps_en_francais() {
+    let t = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap().and_hms_opt(14, 15, 0).unwrap().and_local_timezone(chrono::Local).unwrap().timestamp();
+    assert_eq!(crate::synchro_ui::rewind_date(t), "lundi 07/12 à 14:15");
 }

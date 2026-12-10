@@ -153,50 +153,64 @@ pub fn drives() -> Vec<Drive> {
     vec![]
 }
 
+/// Taille lisible : « 1,5 Mo » en français, « 1.5 MB » en anglais (comme l'Explorateur Windows).
+/// Appelée pour chaque ligne affichée : rien de plus qu'avant en français (d'où un test de la
+/// langue plutôt que `tr!` avec arguments).
 pub fn human_size(n: u64) -> String {
-    const U: [&str; 5] = ["o", "Ko", "Mo", "Go", "To"];
+    const FR: [&str; 5] = ["o", "Ko", "Mo", "Go", "To"];
+    const EN: [&str; 5] = ["bytes", "KB", "MB", "GB", "TB"];
+    let fr = socle::i18n::current() == "fr";
+    let u = if fr { &FR } else { &EN };
     if n < 1024 {
-        return format!("{n} o");
+        return if !fr && n == 1 { "1 byte".into() } else { format!("{n} {}", u[0]) };
     }
     let mut f = n as f64;
     let mut i = 0;
-    while f >= 1024.0 && i < U.len() - 1 {
+    while f >= 1024.0 && i < u.len() - 1 {
         f /= 1024.0;
         i += 1;
     }
     let s = if f < 10.0 { format!("{f:.1}") } else { format!("{f:.0}") };
-    format!("{} {}", s.replace('.', ","), U[i])
+    if fr { format!("{} {}", s.replace('.', ","), u[i]) } else { format!("{s} {}", u[i]) }
 }
 
+/// Date lisible (« il y a 5 min », « hier 14:02 », « 03/11/2026 09:15 ») ; en anglais, format
+/// américain (« 5 min ago », « yesterday 2:02 PM », « 11/3/2026 9:15 AM »).
 pub fn human_time(t: Option<SystemTime>) -> String {
     use chrono::{DateTime, Local};
     let Some(t) = t else { return String::new() };
+    let fr = socle::i18n::current() == "fr";
     let now = SystemTime::now();
     if let Ok(d) = now.duration_since(t) {
         let s = d.as_secs();
         if s < 10 {
-            return "à l’instant".into();
+            return if fr { "à l’instant" } else { "just now" }.into();
         }
         if s < 60 {
-            return format!("il y a {s} s");
+            return if fr { format!("il y a {s} s") } else { format!("{s} s ago") };
         }
         if s < 3600 {
-            return format!("il y a {} min", s / 60);
+            return if fr { format!("il y a {} min", s / 60) } else { format!("{} min ago", s / 60) };
         }
     }
     let dt: DateTime<Local> = t.into();
     let today = Local::now().date_naive();
     let day = dt.date_naive();
+    let hm = if fr { "%H:%M" } else { "%-I:%M %p" };
     if day == today {
-        format!("aujourd’hui {}", dt.format("%H:%M"))
+        format!("{} {}", if fr { "aujourd’hui" } else { "today" }, dt.format(hm))
     } else if Some(day) == today.pred_opt() {
-        format!("hier {}", dt.format("%H:%M"))
+        format!("{} {}", if fr { "hier" } else { "yesterday" }, dt.format(hm))
     } else {
-        dt.format("%d/%m/%Y %H:%M").to_string()
+        dt.format(if fr { "%d/%m/%Y %H:%M" } else { "%-m/%-d/%Y %-I:%M %p" }).to_string()
     }
 }
 
+/// Colonne « Type ». En anglais : les noms de l'Explorateur Windows (« File folder », « PNG File »…).
 pub fn kind_label(e: &Entry) -> String {
+    if socle::i18n::current() != "fr" {
+        return kind_label_en(e);
+    }
     if e.is_dir {
         return "Dossier".into();
     }
@@ -209,6 +223,21 @@ pub fn kind_label(e: &Entry) -> String {
         "exe" => "Application".into(),
         "zip" | "7z" | "rar" => "Archive".into(),
         other => format!("Fichier {}", other.to_uppercase()),
+    }
+}
+
+fn kind_label_en(e: &Entry) -> String {
+    if e.is_dir {
+        return "File folder".into();
+    }
+    match e.ext.as_str() {
+        "" => "File".into(),
+        "txt" => "Text Document".into(),
+        "md" => "Markdown File".into(),
+        "pdf" => "PDF Document".into(),
+        "exe" => "Application".into(),
+        "zip" => "Compressed (zipped) Folder".into(),
+        other => format!("{} File", other.to_uppercase()),
     }
 }
 

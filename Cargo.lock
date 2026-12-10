@@ -754,7 +754,7 @@ dependencies = [
 
 [[package]]
 name = "explorateur"
-version = "0.3.9"
+version = "0.4.0"
 dependencies = [
  "bytemuck",
  "chrono",
@@ -2679,8 +2679,8 @@ dependencies = [
 
 [[package]]
 name = "socle"
-version = "0.1.6"
-source = "git+https://github.com/Desarrh/socle?tag=v0.1.6#6ba2c21a60e124278a2a5ab203b85e5e129c7acb"
+version = "0.1.7"
+source = "git+https://github.com/Desarrh/socle?tag=v0.1.7#056e0ec8c3ca4817db393a0e45cf88b6ebf5cee9"
 dependencies = [
  "egui",
  "image",
