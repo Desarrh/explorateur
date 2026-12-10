@@ -102,14 +102,25 @@ impl Runner {
         // 1re image affichée : la version (peut-être à l'essai après une mise à jour) est validée.
         if !self.started {
             self.started = true;
+            // Banc du glisser-déposer (mode test seulement, voir shellwin::banc_drop).
+            #[cfg(windows)]
+            if let (Some(_), Some(f)) = (shellwin::banc_journal(), std::env::var_os("EXPLORATEUR_BANC_DEPOT")) {
+                use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                if let Ok(h) = gfx.window.window_handle() {
+                    if let RawWindowHandle::Win32(w) = h.as_raw() {
+                        let r = shellwin::banc_drop(w.hwnd.get(), std::path::Path::new(&f));
+                        shellwin::banc_log(&format!("dépôt OLE {:?} : {r:?}", f));
+                    }
+                }
+            }
             socle::update::confirm_started();
         }
 
         // Explorateur par défaut : la fenêtre s'annonce au Shell avec le dossier de l'onglet actif,
         // pour que « Afficher dans le dossier » (SHOpenFolderAndSelectItems) la trouve (issue #2).
-        // Jamais en mode test ; l'inscription elle-même tourne sur un thread.
+        // Jamais en mode test (sauf banc, voir shellwin::banc_journal) ; l'inscription tourne sur un thread.
         #[cfg(windows)]
-        if app.is_default && !socle::testmode::enabled() {
+        if (app.is_default && !socle::testmode::enabled()) || shellwin::banc_journal().is_some() {
             use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
             if self.shellwin.is_none() {
                 if let Ok(h) = gfx.window.window_handle() {
@@ -118,6 +129,7 @@ impl Runner {
                         self.shellwin = Some(shellwin::ShellWin::start(
                             w.hwnd.get(),
                             std::sync::Arc::new(move |p: std::path::PathBuf| {
+                                shellwin::banc_log(&format!("SelectItem {}", p.display()));
                                 let _ = tx.send(p.to_string_lossy().into_owned());
                                 ctx.request_repaint();
                             }),
@@ -318,6 +330,8 @@ fn main() {
     if socle::testmode::enabled() {
         socle::testmode::low_priority();
     }
+    #[cfg(windows)]
+    shellwin::banc_log(&format!("main pid={} {:?}", std::process::id(), std::env::args().skip(1).collect::<Vec<_>>()));
     socle::crash::install(app::app_name(), env!("CARGO_PKG_VERSION"));
     // Mise à jour à l'essai : si cette version plante, ou démarre 2 fois sans afficher sa 1re
     // image, l'ancienne est remise en place et relancée (et la version ratée n'est plus proposée).
@@ -360,7 +374,11 @@ fn main() {
     // (après une mise à jour, la nouvelle fenêtre démarre même si l'ancienne tient encore le mutex)
     let mut instance = None;
     match socle::instance::start(app::app_name(), &dir_arg) {
-        socle::instance::Start::Forwarded if !after_update => return,
+        socle::instance::Start::Forwarded if !after_update => {
+            #[cfg(windows)]
+            shellwin::banc_log(&format!("2e instance : {dir_arg:?} transmis"));
+            return;
+        }
         socle::instance::Start::Primary(i) => instance = Some(i),
         _ => {}
     }

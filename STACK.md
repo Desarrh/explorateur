@@ -1,7 +1,7 @@
 # Explorateur — stack technique (document de référence)
 
 Doc de référence du projet. La présentation publique (en anglais, avec les performances) est dans [README.md](README.md).
-Tout ce qui suit est relevé dans le code de `main` (version 0.3.8). Rapports de relecture (EGM) dans `egm/`,
+Tout ce qui suit est relevé dans le code de `main` (version 0.3.9). Rapports de relecture (EGM) dans `egm/`,
 hors dépôt.
 
 ## 1. But et direction
@@ -76,7 +76,7 @@ Profil release : `lto = "thin"`, `codegen-units = 4`, `strip = true`. En dev, d�
 | `src/partage.rs` | Envoi par lien : liens (`liens.json`), serveur HTTP/1.1 minimal (page, téléchargement avec reprise `Range`, mot de passe), tunnel Cloudflare rapide (`cloudflared`), processus de fond `--partage` |
 | `src/partage_ui.rs` | Fenêtres « Envoyer par lien » et « Mes liens », QR code (`qrcode`, aussi pour appairer un téléphone Android) |
 | `src/viewer.rs` | Lien avec le lecteur universel (ouvrir, aperçu via `--apercu`, `--formats`, `--convert`) |
-| `src/tests.rs` | Tests unitaires (`cargo test --release`) + 3 benchmarks et 4 captures sans fenêtre, ignorés par défaut (`bench_affichage` : 10 000 fichiers) |
+| `src/tests.rs` | Tests unitaires (`cargo test --release`) + 3 benchmarks et 4 captures sans fenêtre, ignorés par défaut (`bench_affichage` : 10 000 fichiers) ; bancs de l’intégration Windows dans `src/shellwin.rs` (§ 6, explorateur par défaut) |
 
 **Flux de données** : à chaque image, `App::tick()` vide les canaux (chargements de dossiers, événements
 `notify`, résultats git, opérations, miniatures, tailles, index, mises à jour, dossiers reçus d'une 2ᵉ instance),
@@ -241,13 +241,33 @@ et `"exe" %1` pour un disque (avec guillemets, « C:\" » arrivait en « C:" » 
 retiré à la réception). L'ancienne valeur par défaut est gardée (`AncienDefaut`, `AncienWinE`) et remise à la
 désactivation. Jamais activé depuis `target\` ni depuis un conteneur d'app ; au démarrage, chemin réinscrit si
 l'exe a bougé. Secours : `Explorateur.exe --retablir-explorateur`.
-« Afficher dans le dossier » (`SHOpenFolderAndSelectItems`, issue #2) : Windows cherche une fenêtre du dossier dans
-`IShellWindows`. Après la 1re image, un thread (`shellwin`) inscrit la fenêtre sous `SWC_EXPLORER` **et**
-`SWC_BROWSER` (`FindWindowSW` ne trouve que la classe exacte ; on ne sait pas laquelle Windows cherche) et annonce
-le dossier de l'onglet actif (`OnNavigate`, comparé à chaque image) ; `QueryService(SID_STopLevelBrowser)` →
-`IShellBrowser` → `IShellView::SelectItem` (ou `IFolderView::SelectAndPositionItems`) envoie le fichier à la boîte
-de réception, qui fait `ShowInFolder`. Un fichier passé en argument (ou par une 2ᵉ instance) est aussi montré dans
-son dossier. Pas en mode test ni depuis un conteneur. Non redirigé : `explorer.exe <chemin>` lancé directement.
+« Afficher dans le dossier » (`SHOpenFolderAndSelectItems`, issue #2), comportement de Windows relevé au banc :
+il cherche une fenêtre du dossier dans `IShellWindows` (entrées « en attente » comprises) ; trouvée, il lui demande
+`IWebBrowserApp` → `HWND`, `Document` → service `SID_SFolderView` → `IShellView::SelectItem` ; pas trouvée, il
+ouvre le dossier (verbe par défaut → 2ᵉ instance → onglet) puis attend **l'inscription** d'une fenêtre pour ce
+dossier, 20 s au plus (`E_ABORT`) ; une fenêtre déjà inscrite qui change de dossier (`OnNavigate`) ne compte pas.
+Donc (`src/shellwin.rs`, thread `shellwin`, après la 1re image) : à chaque changement de dossier de l'onglet actif,
+réinscription sous `SWC_EXPLORER` et `SWC_BROWSER`, dossier annoncé d'abord (`RegisterPending` avec le thread de
+la fenêtre, que `Register` reprend sous le même cookie : une entrée en attente orpheline ferait attendre Windows
+20 s pour ce dossier) ; le fichier reçu par `SelectItem` (ou `IFolderView::SelectAndPositionItems`, ou l'ancien
+chemin `SID_STopLevelBrowser` → `IShellBrowser`) part dans la boîte de réception, qui fait `ShowInFolder`.
+La 0.3.3 ne fournissait pas `IWebBrowserApp` (échec immédiat en `E_NOINTERFACE`) et ne se réinscrivait pas
+(20 s) ; son test appelait `QueryService` directement, sans passer par Windows. Mesures (Windows 11, instance de
+test cachée) : dossier déjà affiché 22–28 ms, autre dossier affiché 87–100 ms, explorateur fermé 155–189 ms ;
+le fichier est sélectionné à chaque fois. Un fichier passé en argument (ou par une 2ᵉ instance) est aussi montré
+dans son dossier. Pas en mode test (sauf banc) ni depuis un conteneur. Non redirigé : `explorer.exe <chemin>` lancé
+directement.
+
+**Bancs de l'intégration Windows** (ignorés par défaut, `cargo build --release` d'abord, depuis une session Claude :
+ils exigent le conteneur MSIX) : `banc_selection_lancement` (issue #2 ; `BANC_DEJA_OUVERT=1`, `BANC_FERME=1`),
+`banc_verbes_open_explore` et `banc_depot_ole_meme_disque` (issue #1), `banc_menage` (retire les entrées en
+attente orphelines des dossiers de banc). Règle n° 0 : instances `--test-hors-ecran` ; l'association de test
+n'est écrite que dans le registre virtualisé du conteneur (vérifié avant tout appel à Windows) ;
+`LockSetForegroundWindow` pendant l'appel ; instances fermées après vérification du chemin de l'exe. En mode
+test, `EXPLORATEUR_BANC_SHELL=<journal>` active l'inscription et note ce que l'instance reçoit,
+`EXPLORATEUR_BANC_DEPOT=<fichier>` dépose ce fichier sur la fenêtre par son `IDropTarget` OLE (`shellwin::banc_drop`).
+Toujours actifs dans `cargo test` : le vrai `SHOpenFolderAndSelectItems` sur une fenêtre « message seulement »
+(< 500 ms, fichier reçu) et l'absence d'entrée orpheline.
 
 **Conteneur MSIX** : tout ce que lance l'app Claude (commandes, `maj.ps1`) écrit ses nouveaux fichiers
 d'AppData dans `%LOCALAPPDATA%\Packages\Claude_…\LocalCache`, invisible pour l'utilisateur, et son registre
@@ -371,7 +391,7 @@ les commits. Dépôt public `Desarrh/explorateur`.
   vue comme un dossier par Git (un motif `resultats/` l'ignore toujours, vérifié par un test).
   Pastilles en liste (Check `add`, Refresh `live`, Warning `del`, Block `muted`) et « Par » (dernier PC, date) dans
   l'aperçu. Fichiers déposés depuis une autre appli : déplacés sur le même disque, copiés ailleurs (Maj :
-  déplacer, Ctrl : copier), comme Windows.
+  déplacer, Ctrl : copier), comme Windows (`app::drop_moves` ; Maj et Ctrl lus au moment du dépôt).
 
 ## 7. Intégrations
 
@@ -414,7 +434,10 @@ ce qui concerne l'explorateur.
   miniatures ; cache des tailles vidé au-delà de 300 000 dossiers ; carte de l'espace : éléments < 0,2 %
   regroupés, 150 enfants au plus par dossier ; icônes Windows par fichier : 1 500 au plus.
 - Comportements : un dépôt de fichiers venant d'une autre app suit la règle de Windows (le disque compte, pas
-  ce que l'appli source autorise : winit ne transmet pas l'effet demandé) ; coller après un couper
+  ce que l'appli source autorise : winit ne transmet pas l'effet demandé, et le curseur de l'appli source
+  affiche toujours « Copier », même quand le fichier sera déplacé) ; Maj / Ctrl pendant un dépôt réel et le
+  passage au premier plan d'une fenêtre appelée par une autre appli ne sont pas vérifiés en vrai (il faudrait
+  simuler le clavier ou prendre le focus, règle n° 0) ; coller après un couper
   vide le presse-papiers ; pas de carte de l'espace pendant un filtre ni dans « Récents » ; « Récents » n'existe
   qu'avec la recherche globale (l'info-bulle de l'option le dit).
 - Menu Windows natif (Maj+clic droit) : couleurs rouge / accent non appliquées (il faudrait le dessiner soi-même).

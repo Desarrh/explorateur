@@ -541,6 +541,14 @@ pub struct App {
 /// Nom de l'app pour le socle (dossiers %APPDATA% / %LOCALAPPDATA%, tube, mutex).
 pub const APP: &str = "Explorateur";
 
+/// Dépôt venant d'une autre appli : déplacer plutôt que copier ? Comme Windows : Maj = déplacer,
+/// Ctrl = copier, sinon déplacer sur le même disque et copier ailleurs (issue #1). Les touches sont
+/// lues au moment du dépôt (winit ne transmet pas l'état des touches de l'appli source).
+pub fn drop_moves(srcs: &[PathBuf], dst: &Path, shift: bool, ctrl: bool) -> bool {
+    let drive = |p: &Path| p.components().next().map(|c| c.as_os_str().to_string_lossy().to_lowercase());
+    shift || (!ctrl && srcs.iter().all(|p| drive(p) == drive(dst)))
+}
+
 /// Nom utilisé en mode test (`--test-hors-ecran` / `SOCLE_TEST=1`) : autre mutex, autre tube,
 /// autre cache ; jamais l'instance ni les réglages de l'utilisateur.
 pub fn app_name() -> &'static str {
@@ -1674,8 +1682,12 @@ impl App {
                     self.active = i;
                 }
                 self.apply(Action::ShowInFolder(p));
+                #[cfg(windows)]
+                crate::shellwin::banc_log(&format!("sélection {} {:?}", self.tab().path.display(), self.tab().selected));
                 continue;
             }
+            #[cfg(windows)]
+            crate::shellwin::banc_log(&format!("dossier {}", p.display()));
             let p = if p.is_dir() { p } else { dirs::home_dir().unwrap_or_else(|| PathBuf::from("C:\\")) };
             let i = self.add_tab(p);
             self.active = i;
@@ -1765,9 +1777,10 @@ impl App {
         let dst = self.tab().path.clone();
         let dropped: Vec<PathBuf> = dropped.into_iter().filter(|p| p.parent() != Some(dst.as_path())).collect();
         if !dropped.is_empty() {
-            let drive = |p: &Path| p.components().next().map(|c| c.as_os_str().to_string_lossy().to_lowercase());
-            let same = dropped.iter().all(|p| drive(p) == drive(&dst));
-            if winx::key_down(0x10) || (same && !winx::key_down(0x11)) {
+            let mv = drop_moves(&dropped, &dst, winx::key_down(0x10), winx::key_down(0x11));
+            #[cfg(windows)]
+            crate::shellwin::banc_log(&format!("dépôt reçu {dropped:?} → {}", if mv { "déplacer" } else { "copier" }));
+            if mv {
                 self.ops.submit(Op::Move { srcs: dropped, dst });
             } else {
                 self.ops.submit(Op::Copy { srcs: dropped, dst });

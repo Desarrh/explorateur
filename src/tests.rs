@@ -1683,3 +1683,25 @@ fn capture_partage() {
         }, |_| true);
     }
 }
+
+/// Issue #1 : dépôt depuis une autre appli (la décision ; le dépôt OLE réel est dans
+/// `shellwin::banc_depot`, les touches réelles ne peuvent pas être simulées).
+#[test]
+fn depot_deplacer_ou_copier() {
+    use crate::app::drop_moves;
+    let p = |s: &str| PathBuf::from(s);
+    let meme = [p(r"C:\Users\x\Downloads\a.zip"), p(r"c:\Temp\b.txt")];
+    let autre = [p(r"D:\Jeux\c.txt")];
+    let mixte = [p(r"C:\a.txt"), p(r"D:\b.txt")];
+    let unc = [p(r"\nas\partage\d.txt")];
+    let dst = p(r"C:\Projets");
+    // sans touche : même disque (casse ignorée) → déplacer, autre disque → copier
+    assert!(drop_moves(&meme, &dst, false, false));
+    assert!(!drop_moves(&autre, &dst, false, false));
+    assert!(!drop_moves(&mixte, &dst, false, false));
+    assert!(!drop_moves(&unc, &dst, false, false));
+    assert!(drop_moves(&unc, &p(r"\nas\partage\x"), false, false));
+    // Maj → toujours déplacer ; Ctrl → toujours copier
+    assert!(drop_moves(&autre, &dst, true, false));
+    assert!(!drop_moves(&meme, &dst, false, true));
+}

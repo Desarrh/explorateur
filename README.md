@@ -156,7 +156,9 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
 - Can become the default file explorer (`⋯` menu): <kbd>Win</kbd>+<kbd>E</kbd> and folders opened from the desktop
   or other apps open here, as a new tab of the running window. Only per-user registry keys, fully reversible.
   *Show in folder* from browsers and other apps (`SHOpenFolderAndSelectItems`) opens the folder here and selects
-  the file: the window registers itself with the Windows shell (`IShellWindows`) like an Explorer window.
+  the file: the window registers itself with the Windows shell (`IShellWindows`) like an Explorer window. The call
+  returns in 20–30 ms when the folder is already shown, ~100 ms when another folder is, ~190 ms when the explorer
+  isn't running (measured on Windows 11).
   Not redirected: an app that runs `explorer.exe <path>` (or `explorer /select,…`) itself still gets Windows Explorer.
 - Single window: launching it again opens a tab in the existing window (named pipe, < 1 ms, no polling)
 - Pairs with [Lecteur universel](https://github.com/Desarrh/lecteur-universel): double-click media and documents to open them
