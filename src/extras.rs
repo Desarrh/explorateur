@@ -4,6 +4,7 @@ use crate::app::{Action, App};
 use crate::fsx;
 use egui::{pos2, vec2, Align2, Color32, CornerRadius, FontId, Frame, Margin, Rect, RichText, Sense, Stroke, Ui};
 use socle::icons::{self, Icon};
+use socle::tr;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -170,7 +171,7 @@ impl App {
                             icons::paint(ui.painter(), ir, Icon::Folder, p.accent);
                             let r = ui.add(
                                 egui::TextEdit::singleline(&mut g.query)
-                                    .hint_text("Aller à un dossier… (tape quelques lettres)")
+                                    .hint_text(tr!("Aller à un dossier… (tape quelques lettres)"))
                                     .frame(Frame::NONE)
                                     .font(FontId::proportional(17.0))
                                     .desired_width(f32::INFINITY),
@@ -185,14 +186,14 @@ impl App {
                         });
                         ui.add_space(6.0);
                         if results.is_empty() {
-                            ui.label(RichText::new("Rien ne correspond. Entrée ouvre un chemin tapé en entier.").color(p.muted));
+                            ui.label(RichText::new(tr!("Rien ne correspond. Entrée ouvre un chemin tapé en entier.")).color(p.muted));
                         }
                         let mut shown_header = false;
                         for (k, (pb, is_dir, name, from_index)) in results.iter().enumerate() {
                             if *from_index && !shown_header {
                                 shown_header = true;
                                 ui.add_space(4.0);
-                                ui.label(RichText::new("SUR LES DISQUES").size(11.0).strong().color(p.muted));
+                                ui.label(RichText::new(tr!("SUR LES DISQUES")).size(11.0).strong().color(p.muted));
                             }
                             let (rect, resp) = ui.allocate_exact_size(vec2(w, 40.0), Sense::click());
                             let on = k == g.sel;
@@ -211,12 +212,15 @@ impl App {
                         }
                         ui.add_space(4.0);
                         let idx_info = match (&self.index, indexed, scanning) {
-                            (None, _, _) => "index global désactivé (menu ⋯)".to_string(),
-                            (Some(_), 0, true) => "index des disques en construction…".to_string(),
-                            (Some(_), n, s) => format!("{} éléments indexés{}", fmt_count(n), if s { " · mise à jour…" } else { "" }),
+                            (None, _, _) => tr!("index global désactivé (menu ⋯)").to_string(),
+                            (Some(_), 0, true) => tr!("index des disques en construction…").to_string(),
+                            (Some(_), n, s) => {
+                                let base = tr!("{total} éléments indexés", total = fmt_count(n));
+                                if s { format!("{base} · {}", tr!("mise à jour…")) } else { base }
+                            }
                         };
                         ui.label(
-                            RichText::new(format!("↑↓ choisir · Entrée ouvrir · Ctrl+Entrée nouvel onglet / ouvrir le fichier · Échap fermer   —   {idx_info}"))
+                            RichText::new(format!("{}   —   {idx_info}", tr!("↑↓ choisir · Entrée ouvrir · Ctrl+Entrée nouvel onglet / ouvrir le fichier · Échap fermer")))
                                 .size(11.5)
                                 .color(p.muted),
                         );
@@ -291,16 +295,16 @@ impl App {
                 let icon = crate::ui::entry_icon(&e);
                 icons::paint(ui.painter(), Rect::from_center_size(content.center(), vec2(120.0, 120.0)), icon, Color32::from_gray(200));
                 if e.has_thumb() {
-                    ui.painter().text(content.center() + vec2(0.0, 90.0), Align2::CENTER_TOP, "chargement…", FontId::proportional(14.0), Color32::from_gray(160));
+                    ui.painter().text(content.center() + vec2(0.0, 90.0), Align2::CENTER_TOP, tr!("chargement…"), FontId::proportional(14.0), Color32::from_gray(160));
                 }
             }
             // barre du haut : nom, position, aide
-            let info = format!("{}   ·   {} / {}   ·   {}", e.name, idx, n, if e.is_dir { "Dossier".into() } else { fsx::human_size(e.size) });
+            let info = format!("{}   ·   {} / {}   ·   {}", e.name, idx, n, if e.is_dir { tr!("Dossier").into() } else { fsx::human_size(e.size) });
             ui.painter().text(pos2(r.center().x, r.top() + 30.0), Align2::CENTER_CENTER, info, FontId::proportional(16.0), Color32::WHITE);
             ui.painter().text(
                 pos2(r.center().x, r.bottom() - 28.0),
                 Align2::CENTER_CENTER,
-                "← → fichier précédent / suivant   ·   Espace ou Échap fermer   ·   double-clic ouvrir",
+                tr!("← → fichier précédent / suivant   ·   Espace ou Échap fermer   ·   double-clic ouvrir"),
                 FontId::proportional(12.5),
                 Color32::from_gray(170),
             );
@@ -352,14 +356,14 @@ impl App {
         let changed = b.paths.iter().zip(&names).filter(|(o, n)| n.as_ref().ok().map(|n| Some(n.as_str()) != o.file_name().and_then(|f| f.to_str())).unwrap_or(false)).count();
         let mut apply = false;
         let mut close = false;
-        egui::Window::new(format!("Renommer {} éléments", b.paths.len()))
+        egui::Window::new(tr!("Renommer {n} élément|Renommer {n} éléments", n = b.paths.len()))
             .collapsible(false)
             .resizable(true)
             .default_size(vec2(720.0, 520.0))
             .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
             .show(&ctx, |ui| {
                 egui::Grid::new("batch_form").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
-                    ui.label("Nouveau nom");
+                    ui.label(tr!("Nouveau nom"));
                     let mut out = egui::TextEdit::singleline(&mut b.pattern).desired_width(420.0).font(FontId::monospace(13.0)).show(ui);
                     if b.fresh {
                         // tout sélectionner : taper remplace le motif
@@ -372,19 +376,19 @@ impl App {
                     }
                     ui.end_row();
                     ui.label("");
-                    ui.label(RichText::new("{nom} nom actuel · {n} numéro · {n:3} numéro sur 3 chiffres · {ext} extension · {date} date").size(11.5).color(p.muted));
+                    ui.label(RichText::new(tr!("{nom} nom actuel · {n} numéro · {n:3} numéro sur 3 chiffres · {ext} extension · {date} date")).size(11.5).color(p.muted));
                     ui.end_row();
-                    ui.label("Chercher");
+                    ui.label(tr!("Chercher"));
                     ui.add(egui::TextEdit::singleline(&mut b.find).desired_width(420.0).font(FontId::monospace(13.0)));
                     ui.end_row();
-                    ui.label("Remplacer par");
+                    ui.label(tr!("Remplacer par"));
                     ui.add(egui::TextEdit::singleline(&mut b.replace).desired_width(420.0).font(FontId::monospace(13.0)));
                     ui.end_row();
                     ui.label("");
                     ui.horizontal(|ui| {
-                        ui.checkbox(&mut b.regex, "Expression régulière ($1, $2… dans le remplacement)");
+                        ui.checkbox(&mut b.regex, tr!("Expression régulière ($1, $2… dans le remplacement)"));
                         ui.add_space(12.0);
-                        ui.label("Numéro de départ");
+                        ui.label(tr!("Numéro de départ"));
                         ui.add(egui::DragValue::new(&mut b.start).range(0..=999_999));
                     });
                     ui.end_row();
@@ -406,16 +410,16 @@ impl App {
                 });
                 ui.separator();
                 ui.horizontal(|ui| {
-                    let label = format!("Renommer {changed} élément(s)");
+                    let label = tr!("Renommer {n} élément|Renommer {n} éléments", n = changed);
                     let btn = egui::Button::new(RichText::new(label).color(p.on_accent).strong()).fill(p.accent).min_size(vec2(0.0, 34.0));
                     if ui.add_enabled(ok && changed > 0, btn).clicked() {
                         apply = true;
                     }
-                    if ui.button("Annuler").clicked() {
+                    if ui.button(tr!("Annuler")).clicked() {
                         close = true;
                     }
                     if !ok {
-                        ui.label(RichText::new("Noms en rouge : en double, déjà pris ou invalides").color(p.del).size(12.0));
+                        ui.label(RichText::new(tr!("Noms en rouge : en double, déjà pris ou invalides")).color(p.del).size(12.0));
                     }
                 });
                 if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -445,10 +449,12 @@ impl App {
 
 fn fmt_count(n: usize) -> String {
     let s = n.to_string();
+    // séparateur des milliers : espace fine en français, virgule en anglais
+    let sep = if socle::i18n::current() == "fr" { '\u{202F}' } else { ',' };
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
         if i > 0 && (s.len() - i) % 3 == 0 {
-            out.push('\u{202F}');
+            out.push(sep);
         }
         out.push(c);
     }
@@ -461,7 +467,7 @@ pub fn batch_names(b: &crate::app::BatchRename) -> Vec<Result<String, String>> {
     let find_re = if b.regex && !b.find.is_empty() {
         match regex::Regex::new(&b.find) {
             Ok(r) => Some(Ok(r)),
-            Err(e) => Some(Err(format!("expression invalide : {e}"))),
+            Err(e) => Some(Err(tr!("expression invalide : {e}", e = e))),
         }
     } else {
         None

@@ -9,6 +9,7 @@ use egui::{
 use socle::icons::{self, Icon, Look};
 use socle::ui::Command;
 use socle::theme::blend;
+use socle::tr;
 use socle::ui::{ago, paint_text_left, paint_text_right};
 use std::path::PathBuf;
 
@@ -147,7 +148,7 @@ impl App {
                             }
                             let xc = if xresp.hovered() || active || hovered { p.text } else { p.muted };
                             paint_icon(ui, xr.center(), 14.0, Icon::Close, xc);
-                            if xresp.on_hover_text("Fermer (Ctrl+W)").clicked() {
+                            if xresp.on_hover_text(tr!("Fermer (Ctrl+W)")).clicked() {
                                 self.actions.push(Action::CloseTab(i));
                             }
                         }
@@ -163,7 +164,7 @@ impl App {
                         }
                         r.on_hover_text(t.path.display().to_string());
                     }
-                    if icons::button(ui, Icon::Plus, 40.0, Look { fg: p.muted, ..Look::tool(&p) }, "Nouvel onglet (Ctrl+T)").clicked() {
+                    if icons::button(ui, Icon::Plus, 40.0, Look { fg: p.muted, ..Look::tool(&p) }, tr!("Nouvel onglet (Ctrl+T)")).clicked() {
                         self.actions.push(Action::NewTab(PathBuf::new()));
                     }
                 });
@@ -183,22 +184,22 @@ impl App {
                     };
                     let (can_back, can_fwd, can_up) =
                         (!self.tab().back.is_empty(), !self.tab().fwd.is_empty(), self.tab().path.parent().is_some());
-                    if nav(ui, Icon::ArrowLeft, "Précédent (Alt+←)", can_back) {
+                    if nav(ui, Icon::ArrowLeft, tr!("Précédent (Alt+←)"), can_back) {
                         self.actions.push(Action::Back);
                     }
-                    if nav(ui, Icon::ArrowRight, "Suivant (Alt+→)", can_fwd) {
+                    if nav(ui, Icon::ArrowRight, tr!("Suivant (Alt+→)"), can_fwd) {
                         self.actions.push(Action::Forward);
                     }
-                    if nav(ui, Icon::ArrowUp, "Dossier parent (Retour arrière)", can_up) {
+                    if nav(ui, Icon::ArrowUp, tr!("Dossier parent (Retour arrière)"), can_up) {
                         self.actions.push(Action::Up);
                     }
-                    if nav(ui, Icon::Refresh, "Actualiser (F5)", true) {
+                    if nav(ui, Icon::Refresh, tr!("Actualiser (F5)"), true) {
                         self.actions.push(Action::Refresh);
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         // De droite à gauche
                         let theme_icon = if self.s.dark { Icon::Sun } else { Icon::Moon };
-                        let tip = if self.s.dark { "Thème clair" } else { "Thème sombre" };
+                        let tip = if self.s.dark { tr!("Thème clair") } else { tr!("Thème sombre") };
                         if icons::button(ui, theme_icon, 32.0, Look::tool(&p), tip).clicked() {
                             let d = !self.s.dark;
                             self.set_dark(d);
@@ -207,7 +208,7 @@ impl App {
                         // Contrôle segmenté du socle. La barre est en droite → gauche : les segments
                         // sont donnés à l'envers pour s'afficher « Bureau | Dev ».
                         let mut seg = if self.s.dev { 0 } else { 1 };
-                        if socle::ui::segmented(ui, &p, &mut seg, &[(Some(Icon::Code), "Dev"), (Some(Icon::Grid), "Bureau")]) {
+                        if socle::ui::segmented(ui, &p, &mut seg, &[(Some(Icon::Code), "Dev"), (Some(Icon::Grid), tr!("Bureau"))]) {
                             self.s.dev = seg == 0;
                         }
                         if !self.s.dev {
@@ -215,13 +216,13 @@ impl App {
                             let (grid, map) = (self.s.grid && !self.s.space_map, self.s.space_map);
                             let look = |on: bool| if on { Look::active(&p) } else { Look::tool(&p) };
                             // (de droite à gauche : Liste | Grille | Carte)
-                            if icons::button(ui, Icon::Chart, 32.0, look(map), "Carte de l’espace disque (Ctrl+3)").clicked() {
+                            if icons::button(ui, Icon::Chart, 32.0, look(map), tr!("Carte de l’espace disque (Ctrl+3)")).clicked() {
                                 self.s.space_map = true;
                             }
-                            if icons::button(ui, Icon::Grid, 32.0, look(grid), "Grille / miniatures (Ctrl+2)").clicked() {
+                            if icons::button(ui, Icon::Grid, 32.0, look(grid), tr!("Grille / miniatures (Ctrl+2)")).clicked() {
                                 (self.s.grid, self.s.space_map) = (true, false);
                             }
-                            if icons::button(ui, Icon::ListView, 32.0, look(!grid && !map), "Liste détaillée (Ctrl+1)").clicked() {
+                            if icons::button(ui, Icon::ListView, 32.0, look(!grid && !map), tr!("Liste détaillée (Ctrl+1)")).clicked() {
                                 (self.s.grid, self.s.space_map) = (false, false);
                             }
                         }
@@ -239,33 +240,33 @@ impl App {
     fn draw_more_menu(&mut self, ui: &mut Ui) {
         let cur = self.tab().path.clone();
         let p = self.pal;
-        let more = icons::button(ui, Icon::More, 32.0, Look::tool(&p), "Plus d’options");
+        let more = icons::button(ui, Icon::More, 32.0, Look::tool(&p), tr!("Plus d’options"));
         egui::Popup::menu(&more).show(|ui| {
             ui.set_min_width(240.0);
             let mut hidden = self.s.show_hidden;
-            if ui.checkbox(&mut hidden, "Afficher les fichiers cachés (Ctrl+H)").changed() {
+            if ui.checkbox(&mut hidden, tr!("Afficher les fichiers cachés (Ctrl+H)")).changed() {
                 self.s.show_hidden = hidden;
                 for t in &mut self.tabs {
                     t.view_dirty = true;
                 }
             }
-            ui.checkbox(&mut self.s.preview, "Volet d’aperçu");
+            ui.checkbox(&mut self.s.preview, tr!("Volet d’aperçu"));
             ui.add_enabled_ui(self.viewer.is_some(), |ui| {
-                ui.checkbox(&mut self.s.use_viewer, "Ouvrir les médias dans le lecteur universel")
-                    .on_hover_text("Images, PDF, Word, audio, vidéo et code s’ouvrent dans le lecteur (double-clic, Entrée)")
-                    .on_disabled_hover_text("Lecteur introuvable : compile C:\\Dev\\lecteur-universel");
-                ui.checkbox(&mut self.s.quick_viewer, "Espace : aperçu rapide dans le lecteur")
-                    .on_hover_text("Sinon, Espace ouvre l’aperçu plein écran intégré. Si le lecteur ne répond pas, l’aperçu intégré prend le relais.");
+                ui.checkbox(&mut self.s.use_viewer, tr!("Ouvrir les médias dans le lecteur universel"))
+                    .on_hover_text(tr!("Images, PDF, Word, audio, vidéo et code s’ouvrent dans le lecteur (double-clic, Entrée)"))
+                    .on_disabled_hover_text(tr!("Lecteur introuvable : compile {chemin}", chemin = r"C:\Dev\lecteur-universel"));
+                ui.checkbox(&mut self.s.quick_viewer, tr!("Espace : aperçu rapide dans le lecteur"))
+                    .on_hover_text(tr!("Sinon, Espace ouvre l’aperçu plein écran intégré. Si le lecteur ne répond pas, l’aperçu intégré prend le relais."));
             });
             ui.horizontal(|ui| {
-                ui.label("Icônes des fichiers :");
-                ui.radio_value(&mut self.s.windows_icons, false, "de l’app");
+                ui.label(tr!("Icônes des fichiers :"));
+                ui.radio_value(&mut self.s.windows_icons, false, tr!("de l’app"));
                 ui.radio_value(&mut self.s.windows_icons, true, "Windows")
-                    .on_hover_text("Les icônes du système, par type de fichier (et par fichier pour les .exe, raccourcis et .ico). Chargées en arrière-plan.");
+                    .on_hover_text(tr!("Les icônes du système, par type de fichier (et par fichier pour les .exe, raccourcis et .ico). Chargées en arrière-plan."));
             });
             if ui
-                .checkbox(&mut self.s.global_index, "Recherche dans tous les disques (Ctrl+P)")
-                .on_hover_text("Index de tous les noms de fichiers, reconstruit en arrière-plan (environ 40 octets par fichier en mémoire). Donne aussi l’onglet « Récents ».")
+                .checkbox(&mut self.s.global_index, tr!("Recherche dans tous les disques (Ctrl+P)"))
+                .on_hover_text(tr!("Index de tous les noms de fichiers, reconstruit en arrière-plan (environ 40 octets par fichier en mémoire). Donne aussi l’onglet « Récents »."))
                 .changed()
             {
                 self.index = if self.s.global_index { Some(crate::index::Index::start(&self.ctx)) } else { None };
@@ -275,16 +276,16 @@ impl App {
                     self.recents_live = None;
                 }
             }
-            if ui.checkbox(&mut self.s.folder_sizes, "Taille des dossiers").changed() {
+            if ui.checkbox(&mut self.s.folder_sizes, tr!("Taille des dossiers")).changed() {
                 for t in &mut self.tabs {
                     t.view_dirty = true;
                 }
             }
             let mut split = self.split_other.is_some();
-            if ui.checkbox(&mut split, "Double volet (F3)").changed() {
+            if ui.checkbox(&mut split, tr!("Double volet (F3)")).changed() {
                 self.actions.push(Action::ToggleSplit);
             }
-            if ui.button("Aller à un dossier…   Ctrl+P").clicked() {
+            if ui.button(tr!("Aller à un dossier…   Ctrl+P")).clicked() {
                 self.actions.push(Action::OpenGoto);
                 ui.close();
             }
@@ -292,41 +293,41 @@ impl App {
             {
                 let mut def = self.is_default;
                 if ui
-                    .checkbox(&mut def, "Explorateur par défaut (Win+E, dossiers)")
-                    .on_hover_text("Ouvre les dossiers et Win+E dans cette app. Décocher rend la main à l’Explorateur Windows.")
+                    .checkbox(&mut def, tr!("Explorateur par défaut (Win+E, dossiers)"))
+                    .on_hover_text(tr!("Ouvre les dossiers et Win+E dans cette app. Décocher rend la main à l’Explorateur Windows."))
                     .changed()
                 {
                     self.set_default_explorer(def);
                 }
             }
             self.sync_more_menu(ui);
-            if ui.button("Mes liens d’envoi…").clicked() {
+            if ui.button(tr!("Mes liens d’envoi…")).clicked() {
                 self.actions.push(Action::Share(crate::partage_ui::ShareAct::List));
                 ui.close();
             }
             ui.separator();
-            if ui.button("Nouveau dossier (Ctrl+Maj+N)").clicked() {
+            if ui.button(tr!("Nouveau dossier (Ctrl+Maj+N)")).clicked() {
                 self.actions.push(Action::NewFolder);
                 ui.close();
             }
-            if ui.button("Nouveau fichier texte").clicked() {
+            if ui.button(tr!("Nouveau fichier texte")).clicked() {
                 self.actions.push(Action::NewFile);
                 ui.close();
             }
             ui.separator();
-            if ui.button("Ouvrir un terminal ici").clicked() {
+            if ui.button(tr!("Ouvrir un terminal ici")).clicked() {
                 self.actions.push(Action::Terminal(cur.clone()));
                 ui.close();
             }
-            if ui.button("Ouvrir dans VS Code").clicked() {
+            if ui.button(tr!("Ouvrir dans VS Code")).clicked() {
                 self.actions.push(Action::Code(cur.clone()));
                 ui.close();
             }
-            if ui.button("Ouvrir dans l’Explorateur Windows").clicked() {
+            if ui.button(tr!("Ouvrir dans l’Explorateur Windows")).clicked() {
                 self.actions.push(Action::Reveal(cur.clone()));
                 ui.close();
             }
-            if ui.button("Copier le chemin du dossier").clicked() {
+            if ui.button(tr!("Copier le chemin du dossier")).clicked() {
                 self.ctx.copy_text(cur.to_string_lossy().into_owned());
                 ui.close();
             }
@@ -340,16 +341,16 @@ impl App {
                 ui.label(socle::tr!(socle::i18n::txt::LANGUE));
                 socle::i18n::setting(ui, &mut self.s.langue);
             });
-            ui.checkbox(&mut self.s.auto_update, "Chercher les mises à jour automatiquement");
+            ui.checkbox(&mut self.s.auto_update, tr!("Chercher les mises à jour automatiquement"));
             if ui
-                .button(format!("Vérifier les mises à jour (v{})", env!("CARGO_PKG_VERSION")))
-                .on_hover_text(format!("Explorateur {} · socle {}", env!("CARGO_PKG_VERSION"), socle::VERSION))
+                .button(tr!("Vérifier les mises à jour (v{v})", v = env!("CARGO_PKG_VERSION")))
+                .on_hover_text(tr!(socle::i18n::txt::VERSIONS, app = "Explorateur", v = env!("CARGO_PKG_VERSION"), s = socle::VERSION))
                 .clicked()
             {
                 self.actions.push(Action::CheckUpdate);
                 ui.close();
             }
-            if ui.button("Raccourcis clavier (F1)").clicked() {
+            if ui.button(tr!("Raccourcis clavier (F1)")).clicked() {
                 self.show_help = true;
                 ui.close();
             }
@@ -361,12 +362,12 @@ impl App {
         let ai = self.active;
         let recursive = self.tabs[ai].recursive;
         let look = if recursive { Look::active(&p) } else { Look::tool(&p) };
-        if icons::button(ui, Icon::SearchDeep, 32.0, look, "Chercher aussi dans les sous-dossiers").clicked() {
+        if icons::button(ui, Icon::SearchDeep, 32.0, look, tr!("Chercher aussi dans les sous-dossiers")).clicked() {
             self.tabs[ai].recursive = !recursive;
             self.actions.push(Action::StartSearch);
         }
         // Autocomplétion (T4) : noms du dossier + recherches passées, Tab complète.
-        let hint = if recursive { "Rechercher partout dessous…" } else { "Filtrer (Ctrl+F)" };
+        let hint = if recursive { tr!("Rechercher partout dessous…") } else { tr!("Filtrer (Ctrl+F)") };
         let mut text = std::mem::take(&mut self.tabs[ai].filter);
         let before = text.clone();
         let r = socle::ui::autocomplete_field(ui, &p, egui::Id::new("search"), &mut self.filter_field, &self.filter_ac, &mut text, hint, 220.0);
@@ -403,7 +404,7 @@ impl App {
             let mut text = t.address.take().unwrap_or_default();
             self.refresh_address_candidates(&text);
             let id = egui::Id::new("address");
-            let r = socle::ui::autocomplete_field(ui, &p, id, &mut self.addr_field, &self.addr_ac, &mut text, "Chemin du dossier", w - 4.0);
+            let r = socle::ui::autocomplete_field(ui, &p, id, &mut self.addr_field, &self.addr_ac, &mut text, tr!("Chemin du dossier"), w - 4.0);
             if !r.response.has_focus() && !r.response.lost_focus() && !self.addr_focused {
                 r.response.request_focus();
                 self.addr_focused = true;
@@ -434,8 +435,8 @@ impl App {
                 ui.horizontal(|ui| {
                     let (ir, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                     icons::paint(ui.painter(), ir, Icon::Clock, p.accent);
-                    ui.label(RichText::new("Récents").color(p.text));
-                    ui.label(RichText::new("· fichiers modifiés sur tous les disques, en direct").color(p.muted));
+                    ui.label(RichText::new(tr!("Récents")).color(p.text));
+                    ui.label(RichText::new(tr!("· fichiers modifiés sur tous les disques, en direct")).color(p.muted));
                 });
             });
             return;
@@ -500,23 +501,25 @@ impl App {
                     let t = self.tab();
                     let n = t.view.len();
                     let sel = t.selection();
-                    let mut txt = format!("{n} élément(s)");
+                    let mut txt = tr!("{n} élément|{n} éléments", n = n);
                     if let Some(s) = &t.search {
-                        txt = format!("{} résultat(s){}", s.results.len(), if s.running { " — recherche…" } else { "" });
+                        let k = s.results.len();
+                        txt = if s.running { tr!("{n} résultat — recherche…|{n} résultats — recherche…", n = k) } else { tr!("{n} résultat|{n} résultats", n = k) };
                     }
                     if !sel.is_empty() {
                         let size: u64 = t.source().iter().filter(|e| t.selected.contains(&e.path)).map(|e| e.size).sum();
-                        txt += &format!(" · {} sélectionné(s) · {}", sel.len(), fsx::human_size(size));
+                        txt += " · ";
+                        txt += &tr!("{n} sélectionné · {taille}|{n} sélectionnés · {taille}", n = sel.len(), taille = fsx::human_size(size));
                     }
                     ui.label(RichText::new(txt).color(p.muted).size(12.0));
                     if self.watch_ok {
-                        ui.label(RichText::new("● suivi live").color(p.live).size(12.0))
-                            .on_hover_text("Les changements sur le disque apparaissent sans recharger la vue");
+                        ui.label(RichText::new(tr!("● suivi live")).color(p.live).size(12.0))
+                            .on_hover_text(tr!("Les changements sur le disque apparaissent sans recharger la vue"));
                     }
                     if let Some((label, done, total, cur)) = &self.progress {
                         let frac = if *total > 0 { *done as f32 / *total as f32 } else { 0.0 };
                         ui.add(egui::ProgressBar::new(frac).desired_width(140.0).text(format!("{label} {done}/{total} — {cur}")));
-                        if ui.small_button("Annuler").clicked() {
+                        if ui.small_button(tr!("Annuler")).clicked() {
                             self.cancel_ops();
                         }
                     }
@@ -526,24 +529,24 @@ impl App {
                     if let Some(busy) = self.update_busy {
                         ui.label(RichText::new(busy).color(p.muted).size(12.0));
                     } else if let Some(r) = &self.update {
-                        let txt = format!("⬆ Mise à jour {} disponible — Installer", r.tag);
+                        let txt = format!("⬆ {} — {}", tr!(socle::i18n::txt::MAJ_DISPO, v = r.tag), tr!(socle::i18n::txt::INSTALLER));
                         if ui
                             .add(egui::Button::new(RichText::new(txt).color(p.on_accent).size(12.0)).fill(p.accent))
-                            .on_hover_text("Télécharge la nouvelle version depuis GitHub, remplace l’app et la relance")
+                            .on_hover_text(tr!(socle::i18n::txt::MAJ_INFOBULLE))
                             .clicked()
                         {
                             self.actions.push(Action::InstallUpdate);
                         }
-                        if ui.add(egui::Button::new(RichText::new("nouveautés").size(12.0).underline()).frame(false)).clicked() {
+                        if ui.add(egui::Button::new(RichText::new(tr!("nouveautés")).size(12.0).underline()).frame(false)).clicked() {
                             let _ = open::that_detached(&r.page);
                         }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let t = self.tab();
                         if t.loading {
-                            ui.label(RichText::new("chargement…").color(p.muted).size(12.0));
+                            ui.label(RichText::new(tr!("chargement…")).color(p.muted).size(12.0));
                         } else {
-                            ui.label(RichText::new(format!("ouvert en {:.0} ms", t.load_ms.max(1.0))).color(p.muted).size(12.0));
+                            ui.label(RichText::new(tr!("ouvert en {ms} ms", ms = format!("{:.0}", t.load_ms.max(1.0)))).color(p.muted).size(12.0));
                         }
                     });
                 });
@@ -566,44 +569,44 @@ impl App {
         }
         let mut acts = Vec::new();
         bg.context_menu(|ui| {
-            if ui.button("Nouveau dossier").clicked() {
+            if ui.button(tr!("Nouveau dossier")).clicked() {
                 acts.push(Action::NewFolder);
                 ui.close();
             }
-            if ui.button("Nouveau fichier texte").clicked() {
+            if ui.button(tr!("Nouveau fichier texte")).clicked() {
                 acts.push(Action::NewFile);
                 ui.close();
             }
-            if ui.button("Coller").clicked() {
+            if ui.button(tr!("Coller")).clicked() {
                 acts.push(Action::Paste(cur.clone()));
                 ui.close();
             }
-            if ui.button("Annuler la dernière opération   Ctrl+Z").clicked() {
+            if ui.button(tr!("Annuler la dernière opération   Ctrl+Z")).clicked() {
                 acts.push(Action::Undo);
                 ui.close();
             }
             ui.separator();
-            if ui.button("Ouvrir Claude Code ici").clicked() {
+            if ui.button(tr!("Ouvrir Claude Code ici")).clicked() {
                 acts.push(Action::ClaudeHere(cur.clone()));
                 ui.close();
             }
-            if ui.button("Actualiser").clicked() {
+            if ui.button(tr!("Actualiser")).clicked() {
                 acts.push(Action::Refresh);
                 ui.close();
             }
-            if ui.button("Ouvrir un terminal ici").clicked() {
+            if ui.button(tr!("Ouvrir un terminal ici")).clicked() {
                 acts.push(Action::Terminal(cur.clone()));
                 ui.close();
             }
-            if ui.button("Ouvrir dans VS Code").clicked() {
+            if ui.button(tr!("Ouvrir dans VS Code")).clicked() {
                 acts.push(Action::Code(cur.clone()));
                 ui.close();
             }
-            if ui.button("Propriétés du dossier").clicked() {
+            if ui.button(tr!("Propriétés du dossier")).clicked() {
                 acts.push(Action::Properties(cur.clone()));
                 ui.close();
             }
-            if ui.button("Plus d’options (menu Windows)").clicked() {
+            if ui.button(tr!("Plus d’options (menu Windows)")).clicked() {
                 acts.push(Action::NativeMenu(vec![cur.clone()]));
                 ui.close();
             }
@@ -614,7 +617,7 @@ impl App {
         if let Some(e) = &t.error {
             ui.add_space(40.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new("Impossible d’ouvrir ce dossier").size(16.0).strong());
+                ui.label(RichText::new(tr!("Impossible d’ouvrir ce dossier")).size(16.0).strong());
                 ui.label(RichText::new(e).color(p.muted));
             });
             return;
@@ -628,11 +631,11 @@ impl App {
             ui.add_space(40.0);
             ui.vertical_centered(|ui| {
                 let msg = if t.loading {
-                    "Chargement…"
+                    tr!("Chargement…")
                 } else if !t.filter.is_empty() {
-                    "Aucun résultat"
+                    tr!("Aucun résultat")
                 } else {
-                    "Ce dossier est vide"
+                    tr!("Ce dossier est vide")
                 };
                 ui.label(RichText::new(msg).color(p.muted).size(15.0));
             });
@@ -693,14 +696,14 @@ impl App {
         let header = Rect::from_min_size(full.min, vec2(full.width(), 32.0));
         ui.painter().line_segment([header.left_bottom(), header.right_bottom()], Stroke::new(1.0, p.border));
         let hy = |x0: f32, x1: f32| Rect::from_min_max(pos2(x0, header.top()), pos2(x1, header.bottom()));
-        self.sort_header(ui, hy(full.left() + 16.0, x_git - 8.0), "Nom", Sort::Name, false);
+        self.sort_header(ui, hy(full.left() + 16.0, x_git - 8.0), tr!("Nom"), Sort::Name, false);
         if w_date > 0.0 {
-            self.sort_header(ui, hy(x_date, x_kind - 8.0), "Modifié", Sort::Modified, false);
+            self.sort_header(ui, hy(x_date, x_kind - 8.0), tr!("Modifié"), Sort::Modified, false);
         }
         if w_kind > 0.0 {
             self.sort_header(ui, hy(x_kind, x_size_r - w_size), "Type", Sort::Kind, false);
         }
-        self.sort_header(ui, hy(x_size_r - w_size, x_size_r + 4.0), "Taille", Sort::Size, true);
+        self.sort_header(ui, hy(x_size_r - w_size, x_size_r + 4.0), tr!("Taille"), Sort::Size, true);
         ui.advance_cursor_after_rect(header);
 
         let n = self.tabs[ai].view.len();
@@ -890,7 +893,7 @@ impl App {
                     } else {
                         paint_text_left(ui, name_rect, name_rect.left(), &name, FontId::proportional(13.0), tint.unwrap_or(p.text), name_rect.width());
                     }
-                    let meta = if e.is_dir { "Dossier".to_string() } else { fsx::human_size(e.size) };
+                    let meta = if e.is_dir { tr!("Dossier").to_string() } else { fsx::human_size(e.size) };
                     let meta_rect = name_rect.translate(vec2(0.0, 19.0));
                     paint_text_left(ui, meta_rect, meta_rect.left(), &meta, FontId::proportional(11.5), p.muted, meta_rect.width());
                     self.row_interactions(ui, &resp, e, selected, &mut acts);
@@ -973,29 +976,29 @@ impl App {
         let p = self.pal;
         resp.context_menu(|ui| {
             ui.set_min_width(230.0);
-            if ui.button("Ouvrir").clicked() {
+            if ui.button(tr!("Ouvrir")).clicked() {
                 acts.push(Action::Open(e.path.clone()));
                 ui.close();
             }
             if e.is_dir {
-                if ui.button("Ouvrir dans un nouvel onglet").clicked() {
+                if ui.button(tr!("Ouvrir dans un nouvel onglet")).clicked() {
                     acts.push(Action::NewTab(e.path.clone()));
                     ui.close();
                 }
-                if ui.button("Ouvrir un terminal ici").clicked() {
+                if ui.button(tr!("Ouvrir un terminal ici")).clicked() {
                     acts.push(Action::Terminal(e.path.clone()));
                     ui.close();
                 }
-            } else if ui.button("Ouvrir avec…").clicked() {
+            } else if ui.button(tr!("Ouvrir avec…")).clicked() {
                 acts.push(Action::OpenWith(e.path.clone()));
                 ui.close();
             }
             if !e.is_dir && has_viewer && crate::viewer::handles(&e.ext) {
-                if ui.button("Ouvrir dans le lecteur").clicked() {
+                if ui.button(tr!("Ouvrir dans le lecteur")).clicked() {
                     acts.push(Action::OpenInViewer(targets.clone()));
                     ui.close();
                 }
-                ui.menu_button("Convertir en", |ui| {
+                ui.menu_button(tr!("Convertir en"), |ui| {
                     let same = |f: &str| f == e.ext || (f == "jpg" && e.ext == "jpeg") || (f == "tiff" && e.ext == "tif");
                     // D'après le lecteur (--formats) s'il sait répondre, sinon la liste interne.
                     for t in self.convert_targets(&e.ext).iter().filter(|t| !same(&t.ext)) {
@@ -1009,63 +1012,63 @@ impl App {
                     }
                 });
             }
-            if ui.button("Ouvrir dans VS Code").clicked() {
+            if ui.button(tr!("Ouvrir dans VS Code")).clicked() {
                 acts.push(Action::Code(e.path.clone()));
                 ui.close();
             }
-            if e.display.is_some() && ui.button("Afficher dans son dossier").clicked() {
+            if e.display.is_some() && ui.button(tr!("Afficher dans son dossier")).clicked() {
                 acts.push(Action::ShowInFolder(e.path.clone()));
                 ui.close();
             }
             ui.separator();
-            if ui.button("Couper   Ctrl+X").clicked() {
+            if ui.button(tr!("Couper   Ctrl+X")).clicked() {
                 acts.push(Action::Copy(true));
                 ui.close();
             }
-            if ui.button("Copier   Ctrl+C").clicked() {
+            if ui.button(tr!("Copier   Ctrl+C")).clicked() {
                 acts.push(Action::Copy(false));
                 ui.close();
             }
-            if e.is_dir && ui.button("Coller dans ce dossier").clicked() {
+            if e.is_dir && ui.button(tr!("Coller dans ce dossier")).clicked() {
                 acts.push(Action::Paste(e.path.clone()));
                 ui.close();
             }
-            if ui.button("Copier le chemin   Ctrl+Maj+C").clicked() {
+            if ui.button(tr!("Copier le chemin   Ctrl+Maj+C")).clicked() {
                 acts.push(Action::CopyPath);
                 ui.close();
             }
             if split {
-                if ui.button("Copier vers l’autre volet   F6").clicked() {
+                if ui.button(tr!("Copier vers l’autre volet   F6")).clicked() {
                     acts.push(Action::ToOtherPane(false));
                     ui.close();
                 }
-                if ui.button("Déplacer vers l’autre volet   Maj+F6").clicked() {
+                if ui.button(tr!("Déplacer vers l’autre volet   Maj+F6")).clicked() {
                     acts.push(Action::ToOtherPane(true));
                     ui.close();
                 }
             }
             ui.separator();
-            if !multi && ui.button(RichText::new("Renommer   F2").color(p.accent)).clicked() {
+            if !multi && ui.button(RichText::new(tr!("Renommer   F2")).color(p.accent)).clicked() {
                 acts.push(Action::StartRename(e.path.clone()));
                 ui.close();
             }
-            if multi && ui.button(RichText::new("Renommer en lot…   F2").color(p.accent)).clicked() {
+            if multi && ui.button(RichText::new(tr!("Renommer en lot…   F2")).color(p.accent)).clicked() {
                 acts.push(Action::OpenBatchRename);
                 ui.close();
             }
-            if ui.button("Compresser en .zip").clicked() {
+            if ui.button(tr!("Compresser en .zip")).clicked() {
                 acts.push(Action::Zip(targets.clone()));
                 ui.close();
             }
-            if e.ext == "zip" && ui.button("Extraire ici").clicked() {
+            if e.ext == "zip" && ui.button(tr!("Extraire ici")).clicked() {
                 acts.push(Action::Unzip(e.path.clone()));
                 ui.close();
             }
-            if ui.button(RichText::new("Mettre à la corbeille   Suppr").color(p.del)).clicked() {
+            if ui.button(RichText::new(tr!("Mettre à la corbeille   Suppr")).color(p.del)).clicked() {
                 acts.push(Action::Trash);
                 ui.close();
             }
-            if ui.button(RichText::new("Supprimer définitivement   Maj+Suppr").color(p.del).strong()).clicked() {
+            if ui.button(RichText::new(tr!("Supprimer définitivement   Maj+Suppr")).color(p.del).strong()).clicked() {
                 acts.push(Action::AskDelete);
                 ui.close();
             }
@@ -1077,20 +1080,20 @@ impl App {
             }
             self.sync_menu(ui, &e.path, e.is_dir, acts);
             self.share_menu(ui, &targets, acts);
-            if ui.button("Afficher dans l’Explorateur Windows").clicked() {
+            if ui.button(tr!("Afficher dans l’Explorateur Windows")).clicked() {
                 acts.push(Action::Reveal(e.path.clone()));
                 ui.close();
             }
-            if ui.button("Ouvrir Claude Code ici").clicked() {
+            if ui.button(tr!("Ouvrir Claude Code ici")).clicked() {
                 acts.push(Action::ClaudeHere(if e.is_dir { e.path.clone() } else { tab_path.clone() }));
                 ui.close();
             }
-            if ui.button("Propriétés").clicked() {
+            if ui.button(tr!("Propriétés")).clicked() {
                 acts.push(Action::Properties(e.path.clone()));
                 ui.close();
             }
             ui.separator();
-            if ui.button("Plus d’options (menu Windows)   Maj+clic droit").clicked() {
+            if ui.button(tr!("Plus d’options (menu Windows)   Maj+clic droit")).clicked() {
                 acts.push(Action::NativeMenu(targets.clone()));
                 ui.close();
             }
@@ -1109,15 +1112,15 @@ impl App {
         };
         if sel.len() > 1 {
             let size: u64 = t.source().iter().filter(|e| t.selected.contains(&e.path)).map(|e| e.size).sum();
-            ui.label(RichText::new(format!("{} éléments sélectionnés", sel.len())).size(15.0).strong());
-            ui.label(RichText::new(format!("Taille des fichiers : {}", fsx::human_size(size))).color(p.muted));
+            ui.label(RichText::new(tr!("{n} élément sélectionné|{n} éléments sélectionnés", n = sel.len())).size(15.0).strong());
+            ui.label(RichText::new(tr!("Taille des fichiers : {taille}", taille = fsx::human_size(size))).color(p.muted));
             return;
         }
         let Some(e) = focus else {
             ui.label(RichText::new(t.title()).size(15.0).strong());
-            ui.label(RichText::new(format!("{} éléments", t.entries.len())).color(p.muted));
+            ui.label(RichText::new(tr!("{n} élément|{n} éléments", n = t.entries.len())).color(p.muted));
             ui.add_space(8.0);
-            ui.label(RichText::new("Sélectionne un fichier pour l’aperçu.").color(p.muted));
+            ui.label(RichText::new(tr!("Sélectionne un fichier pour l’aperçu.")).color(p.muted));
             return;
         };
         let w = ui.available_width();
@@ -1137,7 +1140,7 @@ impl App {
                 // Cliquer sur l'aperçu lance la vidéo dans le lecteur par défaut.
                 play_badge(ui, rect.center(), 28.0);
                 let r = ui.interact(rect, ui.id().with("preview_play"), Sense::click());
-                if r.on_hover_text("Lire la vidéo").clicked() {
+                if r.on_hover_text(tr!("Lire la vidéo")).clicked() {
                     self.actions.push(Action::Open(e.path.clone()));
                 }
                 drawn = true;
@@ -1168,19 +1171,19 @@ impl App {
             ui.label(fsx::kind_label(&e));
             ui.end_row();
             if !e.is_dir {
-                ui.label(RichText::new("Taille").color(p.muted));
+                ui.label(RichText::new(tr!("Taille")).color(p.muted));
                 ui.label(fsx::human_size(e.size));
                 ui.end_row();
             } else if let Some(s) = self.sizes.map.get(&e.path) {
-                ui.label(RichText::new("Taille").color(p.muted));
+                ui.label(RichText::new(tr!("Taille")).color(p.muted));
                 ui.label(fsx::human_size(*s));
                 ui.end_row();
             }
-            ui.label(RichText::new("Modifié").color(p.muted));
+            ui.label(RichText::new(tr!("Modifié")).color(p.muted));
             ui.label(fsx::human_time(e.modified));
             ui.end_row();
             if let Some(a) = self.sync_author(&e.path) {
-                ui.label(RichText::new("Par").color(p.muted));
+                ui.label(RichText::new(tr!("Par")).color(p.muted));
                 ui.label(a);
                 ui.end_row();
             }
@@ -1192,13 +1195,13 @@ impl App {
         });
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            let open = egui::Button::new(RichText::new("Ouvrir").color(p.on_accent).strong()).fill(p.accent).min_size(vec2(100.0, 36.0));
+            let open = egui::Button::new(RichText::new(tr!("Ouvrir")).color(p.on_accent).strong()).fill(p.accent).min_size(vec2(100.0, 36.0));
             if ui.add(open).clicked() {
                 self.actions.push(Action::Open(e.path.clone()));
             }
-            if ui.add(egui::Button::new("Copier le chemin").min_size(vec2(0.0, 36.0))).clicked() {
+            if ui.add(egui::Button::new(tr!("Copier le chemin")).min_size(vec2(0.0, 36.0))).clicked() {
                 self.ctx.copy_text(e.path.to_string_lossy().into_owned());
-                self.toast("Chemin copié", false);
+                self.toast(tr!("Chemin copié"), false);
             }
         });
     }
@@ -1233,10 +1236,10 @@ impl App {
         let Some(repo) = self.repo.as_mut() else {
             ui.add_space(30.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new("Ce dossier n’est pas suivi par git").size(16.0).strong());
-                ui.label(RichText::new("Le suivi live des fichiers reste actif ci-dessous.").color(p.muted));
+                ui.label(RichText::new(tr!("Ce dossier n’est pas suivi par git")).size(16.0).strong());
+                ui.label(RichText::new(tr!("Le suivi live des fichiers reste actif ci-dessous.")).color(p.muted));
                 ui.add_space(10.0);
-                if ui.button("Initialiser un dépôt git ici").clicked() {
+                if ui.button(tr!("Initialiser un dépôt git ici")).clicked() {
                     self.actions.push(Action::GitInit(cur.clone()));
                 }
             });
@@ -1245,7 +1248,7 @@ impl App {
         let mut acts = Vec::new();
         ui.horizontal(|ui| {
             ui.add_space(16.0);
-            ui.label(RichText::new(format!("Changements ({})", repo.changes.len())).size(15.0).strong());
+            ui.label(RichText::new(tr!("Changements ({n})", n = repo.changes.len())).size(15.0).strong());
             Frame::new().fill(p.soft).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(8, 2)).show(ui, |ui| {
                 let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                 icons::paint(ui.painter(), ir, Icon::Git, p.text);
@@ -1256,11 +1259,11 @@ impl App {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
-                if icons::button(ui, Icon::Refresh, 28.0, Look::tool(&p), "Actualiser le statut git").clicked() {
+                if icons::button(ui, Icon::Refresh, 28.0, Look::tool(&p), tr!("Actualiser le statut git")).clicked() {
                     acts.push(Action::GitRefresh);
                 }
                 let all = repo.excluded.is_empty();
-                if ui.button(if all { "Tout décocher" } else { "Tout cocher" }).clicked() {
+                if ui.button(if all { tr!("Tout décocher") } else { tr!("Tout cocher") }).clicked() {
                     if all {
                         repo.excluded = repo.changes.iter().map(|c| c.rel.clone()).collect();
                     } else {
@@ -1273,7 +1276,7 @@ impl App {
         if repo.changes.is_empty() {
             ui.add_space(20.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new(if repo.loaded { "Rien à commit, l’arbre de travail est propre ✓" } else { "Lecture du statut git…" }).color(p.muted));
+                ui.label(RichText::new(if repo.loaded { tr!("Rien à commit, l’arbre de travail est propre ✓") } else { tr!("Lecture du statut git…") }).color(p.muted));
             });
             self.actions.extend(acts);
             return;
@@ -1341,24 +1344,24 @@ impl App {
                     acts.push(Action::Open(abs.clone()));
                 }
                 resp.context_menu(|ui| {
-                    if ui.button("Ouvrir").clicked() {
+                    if ui.button(tr!("Ouvrir")).clicked() {
                         acts.push(Action::Open(abs.clone()));
                         ui.close();
                     }
-                    if ui.button("Ouvrir dans VS Code").clicked() {
+                    if ui.button(tr!("Ouvrir dans VS Code")).clicked() {
                         acts.push(Action::Code(abs.clone()));
                         ui.close();
                     }
-                    if ui.button("Afficher dans son dossier").clicked() {
+                    if ui.button(tr!("Afficher dans son dossier")).clicked() {
                         acts.push(Action::ShowInFolder(abs.clone()));
                         ui.close();
                     }
-                    if ui.button("Copier le chemin").clicked() {
+                    if ui.button(tr!("Copier le chemin")).clicked() {
                         ui.ctx().copy_text(abs.to_string_lossy().into_owned());
                         ui.close();
                     }
                     ui.separator();
-                    let label = if ch.kind == git::Kind::Untracked { "Supprimer ce nouveau fichier (corbeille)" } else { "Annuler les changements (restaurer)" };
+                    let label = if ch.kind == git::Kind::Untracked { tr!("Supprimer ce nouveau fichier (corbeille)") } else { tr!("Annuler les changements (restaurer)") };
                     if ui.button(label).clicked() {
                         acts.push(Action::GitRestoreAsk(ch.rel.clone(), ch.kind == git::Kind::Untracked));
                         ui.close();
@@ -1373,20 +1376,20 @@ impl App {
         let p = self.pal;
         ui.horizontal(|ui| {
             ui.label(RichText::new("●").color(if self.activity_paused { p.muted } else { p.live }));
-            ui.label(RichText::new("Activité en direct").size(14.0).strong());
-            ui.label(RichText::new("sans recharger la vue").color(p.muted).size(12.0));
+            ui.label(RichText::new(tr!("Activité en direct")).size(14.0).strong());
+            ui.label(RichText::new(tr!("sans recharger la vue")).color(p.muted).size(12.0));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("Effacer").clicked() {
+                if ui.button(tr!("Effacer")).clicked() {
                     self.activity.clear();
                 }
-                let label = if self.activity_paused { "Reprendre" } else { "Pause" };
+                let label = if self.activity_paused { tr!("Reprendre") } else { "Pause" };
                 if ui.button(label).clicked() {
                     self.activity_paused = !self.activity_paused;
                 }
                 if self.repo.is_some() {
                     // (disposition de droite à gauche : éléments inversés)
                     let mut seg = if self.activity_by_burst { 1 } else { 0 };
-                    if socle::ui::segmented(ui, &p, &mut seg, &[(None, "Fichiers"), (None, "Passes")]) {
+                    if socle::ui::segmented(ui, &p, &mut seg, &[(None, tr!("Fichiers")), (None, "Passes")]) {
                         self.activity_by_burst = seg == 1;
                     }
                 }
@@ -1398,7 +1401,7 @@ impl App {
             return;
         }
         if self.activity.is_empty() {
-            ui.label(RichText::new("Aucun changement pour l’instant. Les fichiers modifiés par Claude ou un autre outil s’afficheront ici en temps réel.").color(p.muted));
+            ui.label(RichText::new(tr!("Aucun changement pour l’instant. Les fichiers modifiés par Claude ou un autre outil s’afficheront ici en temps réel.")).color(p.muted));
             return;
         }
         let root = self.repo.as_ref().map(|r| r.root.clone());
@@ -1414,7 +1417,7 @@ impl App {
                     Act::Removed => p.del,
                     Act::Modified => p.live,
                 };
-                paint_text_left(ui, rect, rect.left() + 10.0, &format!("il y a {}", ago(a.at.elapsed().as_secs_f32())), FontId::proportional(11.5), p.muted, 90.0);
+                paint_text_left(ui, rect, rect.left() + 10.0, &tr!("il y a {duree}", duree = ago(a.at.elapsed().as_secs_f32())), FontId::proportional(11.5), p.muted, 90.0);
                 paint_text_left(ui, rect, rect.left() + 100.0, &a.label, FontId::monospace(12.0), p.text, rect.width() - 230.0);
                 let what = if a.count > 1 { format!("{} ×{}", a.kind.label(), a.count) } else { a.kind.label().to_string() };
                 paint_text_right(ui, rect, rect.right() - 10.0, &what, FontId::proportional(12.0), col);
@@ -1445,11 +1448,11 @@ impl App {
                 let n = repo.included().len();
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Commit").strong());
-                    ui.label(RichText::new(format!("sur {}", repo.branch)).color(p.muted).monospace().size(12.0));
+                    ui.label(RichText::new(tr!("sur {branche}", branche = repo.branch)).color(p.muted).monospace().size(12.0));
                 });
                 ui.add(
                     egui::TextEdit::multiline(&mut repo.msg)
-                        .hint_text("Message de commit (Ctrl+Entrée pour valider)")
+                        .hint_text(tr!("Message de commit (Ctrl+Entrée pour valider)"))
                         .desired_rows(2)
                         .desired_width(f32::INFINITY),
                 );
@@ -1457,7 +1460,7 @@ impl App {
                 ui.horizontal(|ui| {
                     let can = n > 0 && !repo.msg.trim().is_empty() && repo.busy.is_none();
                     let label = repo.busy.unwrap_or("");
-                    let btn = egui::Button::new(RichText::new(if label.is_empty() { format!("Commit {n} fichier(s)") } else { label.to_string() }).color(p.on_accent).strong())
+                    let btn = egui::Button::new(RichText::new(if label.is_empty() { tr!("Commit {n} fichier|Commit {n} fichiers", n = n) } else { label.to_string() }).color(p.on_accent).strong())
                         .fill(p.accent)
                         .min_size(vec2(160.0, 36.0));
                     if ui.add_enabled(can, btn).clicked() || (can && ctrl_enter) {
@@ -1492,17 +1495,17 @@ impl App {
                                 ui.label(RichText::new(c.kind.label()).color(p.live).size(12.0));
                                 let untracked = c.kind == git::Kind::Untracked;
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui.button("Restaurer").on_hover_text("Annuler les changements de ce fichier").clicked() {
+                                    if ui.button(tr!("Restaurer")).on_hover_text(tr!("Annuler les changements de ce fichier")).clicked() {
                                         acts.push(Action::GitRestoreAsk(rel.clone(), untracked));
                                     }
-                                    if ui.button("Ouvrir").clicked() {
+                                    if ui.button(tr!("Ouvrir")).clicked() {
                                         acts.push(Action::Open(repo.root.join(rel.replace('/', "\\"))));
                                     }
                                 });
                             }
                         }
                         None => {
-                            ui.label(RichText::new("Sélectionne un changement pour voir le diff").color(p.muted));
+                            ui.label(RichText::new(tr!("Sélectionne un changement pour voir le diff")).color(p.muted));
                         }
                     }
                 });
@@ -1512,13 +1515,13 @@ impl App {
             if repo.diff_for.is_none() || repo.diff_for != sel {
                 if sel.is_some() {
                     ui.add_space(20.0);
-                    ui.vertical_centered(|ui| ui.label(RichText::new("Chargement du diff…").color(p.muted)));
+                    ui.vertical_centered(|ui| ui.label(RichText::new(tr!("Chargement du diff…")).color(p.muted)));
                 }
                 return;
             }
             if repo.diff.is_empty() {
                 ui.add_space(20.0);
-                ui.vertical_centered(|ui| ui.label(RichText::new("Pas de différence texte (fichier binaire ou vide)").color(p.muted)));
+                ui.vertical_centered(|ui| ui.label(RichText::new(tr!("Pas de différence texte (fichier binaire ou vide)")).color(p.muted)));
                 return;
             }
             diff_view(ui, &p, &repo.diff, "diff_scroll");
@@ -1535,23 +1538,23 @@ impl App {
         let stats = self.burst_diff.as_ref().filter(|d| d.0 == id).map(|d| (d.2, d.3));
         egui::Panel::top("burst_head").frame(Frame::new().fill(p.code).inner_margin(Margin::symmetric(14, 10))).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("Passe {when}")).strong());
-                ui.label(RichText::new(format!("{n} fichier(s)")).color(p.muted).size(12.0));
+                ui.label(RichText::new(tr!("Passe {heure}", heure = when)).strong());
+                ui.label(RichText::new(tr!("{n} fichier|{n} fichiers", n = n)).color(p.muted).size(12.0));
                 if let Some((a, d)) = stats {
                     ui.label(RichText::new(format!("+{a}")).color(p.add).size(12.0));
                     ui.label(RichText::new(format!("−{d}")).color(p.del).size(12.0));
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if icons::button(ui, Icon::Close, 26.0, Look::tool(&p), "Fermer le diff de la passe").clicked() {
+                    if icons::button(ui, Icon::Close, 26.0, Look::tool(&p), tr!("Fermer le diff de la passe")).clicked() {
                         acts.push(Action::BurstView(id));
                     }
                     if busy {
                         ui.spinner();
                     } else if undone {
-                        if ui.button("Rétablir").on_hover_text("Remettre les fichiers comme à la fin de la passe").clicked() {
+                        if ui.button(tr!("Rétablir")).on_hover_text(tr!("Remettre les fichiers comme à la fin de la passe")).clicked() {
                             acts.push(Action::BurstRedo(id));
                         }
-                    } else if can && ui.button("Annuler la passe").on_hover_text("Remettre tous ses fichiers dans l’état d’avant").clicked() {
+                    } else if can && ui.button(tr!("Annuler la passe")).on_hover_text(tr!("Remettre tous ses fichiers dans l’état d’avant")).clicked() {
                         acts.push(Action::BurstRestoreAsk(id));
                     }
                 });
@@ -1561,14 +1564,14 @@ impl App {
             Some((i, lines, _, _)) if *i == id => {
                 if lines.is_empty() {
                     ui.add_space(20.0);
-                    ui.vertical_centered(|ui| ui.label(RichText::new("Pas de différence texte (fichiers binaires, ou passe sans instantané git)").color(p.muted)));
+                    ui.vertical_centered(|ui| ui.label(RichText::new(tr!("Pas de différence texte (fichiers binaires, ou passe sans instantané git)")).color(p.muted)));
                 } else {
                     diff_view(ui, &p, lines, "burst_diff_scroll");
                 }
             }
             _ => {
                 ui.add_space(20.0);
-                ui.vertical_centered(|ui| ui.label(RichText::new("Calcul du diff de la passe…").color(p.muted)));
+                ui.vertical_centered(|ui| ui.label(RichText::new(tr!("Calcul du diff de la passe…")).color(p.muted)));
             }
         });
     }
@@ -1580,7 +1583,7 @@ impl App {
         let ids: Vec<u64> = self.bursts.list.iter().filter(|b| b.root == root).map(|b| b.id).collect();
         if ids.is_empty() {
             ui.label(
-                RichText::new("Aucune passe pour l’instant. Les fichiers modifiés d’affilée (par Claude ou un autre outil) sont regroupés ici ; une passe se termine après 20 s sans écriture.")
+                RichText::new(tr!("Aucune passe pour l’instant. Les fichiers modifiés d’affilée (par Claude ou un autre outil) sont regroupés ici ; une passe se termine après 20 s sans écriture."))
                     .color(p.muted),
             );
             return;
@@ -1612,22 +1615,22 @@ impl App {
                 paint_text_left(ui, rect, rect.left() + 30.0, &burst_when(b), FontId::monospace(12.0), p.text, 170.0);
                 let count = |k: fn(&Act) -> bool| b.files.values().filter(|a| k(a)).count();
                 let (c, m, r) = (count(|a| matches!(a, Act::Created)), count(|a| matches!(a, Act::Modified)), count(|a| matches!(a, Act::Removed)));
-                let mut parts = vec![format!("{} fichier(s)", b.files.len())];
+                let mut parts = vec![tr!("{n} fichier|{n} fichiers", n = b.files.len())];
                 if m > 0 {
-                    parts.push(format!("{m} modifié(s)"));
+                    parts.push(tr!("{n} modifié|{n} modifiés", n = m));
                 }
                 if c > 0 {
-                    parts.push(format!("{c} créé(s)"));
+                    parts.push(tr!("{n} créé|{n} créés", n = c));
                 }
                 if r > 0 {
-                    parts.push(format!("{r} supprimé(s)"));
+                    parts.push(tr!("{n} supprimé|{n} supprimés", n = r));
                 }
                 let status = if b.busy {
                     "…"
                 } else if b.undo.is_some() {
-                    "annulée"
+                    tr!("annulée")
                 } else if open {
-                    "en cours"
+                    tr!("en cours")
                 } else {
                     ""
                 };
@@ -1637,7 +1640,7 @@ impl App {
                 // Claude Code sur le dépôt (à droite de la ligne)
                 let br = Rect::from_center_size(pos2(rect.right() - 18.0, cy), vec2(26.0, 26.0));
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(br));
-                if icons::button(&mut child, Icon::Command, 24.0, Look::tool(&p), "Ouvrir Claude Code sur ce dépôt").clicked() {
+                if icons::button(&mut child, Icon::Command, 24.0, Look::tool(&p), tr!("Ouvrir Claude Code sur ce dépôt")).clicked() {
                     acts.push(Action::ClaudeHere(root.clone()));
                 }
                 if resp.clicked() {
@@ -1646,7 +1649,7 @@ impl App {
                         acts.push(Action::BurstView(id));
                     }
                 }
-                resp.on_hover_text("Clic : fichiers de la passe et diff cumulé à droite");
+                resp.on_hover_text(tr!("Clic : fichiers de la passe et diff cumulé à droite"));
                 if expanded {
                     for (rel, a) in b.files.iter().take(500) {
                         let (fr, fresp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
@@ -1692,8 +1695,9 @@ impl App {
                     .interactable(false)
                     .show(&ctx, |ui| {
                         Frame::new().fill(p.accent).corner_radius(CornerRadius::same(8)).inner_margin(Margin::symmetric(10, 5)).show(ui, |ui| {
-                            let verb = if copy { "Copier" } else { "Déplacer" };
-                            ui.label(RichText::new(format!("{verb} {} élément(s)", payload.0.len())).color(p.on_accent));
+                            let n = payload.0.len();
+                            let label = if copy { tr!("Copier {n} élément|Copier {n} éléments", n = n) } else { tr!("Déplacer {n} élément|Déplacer {n} éléments", n = n) };
+                            ui.label(RichText::new(label).color(p.on_accent));
                         });
                     });
             }
@@ -1705,18 +1709,18 @@ impl App {
         let p = self.pal;
         let (title, body, yes) = match c {
             Confirm::Delete(paths) => (
-                "Supprimer définitivement ?",
-                format!("{} élément(s) seront supprimés sans passer par la corbeille. C’est irréversible.", paths.len()),
-                "Supprimer",
+                tr!("Supprimer définitivement ?"),
+                tr!("{n} élément sera supprimé sans passer par la corbeille. C’est irréversible.|{n} éléments seront supprimés sans passer par la corbeille. C’est irréversible.", n = paths.len()),
+                tr!("Supprimer"),
             ),
             Confirm::Restore { rel, untracked } => (
-                "Annuler les changements ?",
+                tr!("Annuler les changements ?"),
                 if *untracked {
-                    format!("Le nouveau fichier « {rel} » sera mis à la corbeille.")
+                    tr!("Le nouveau fichier « {rel} » sera mis à la corbeille.", rel = rel)
                 } else {
-                    format!("« {rel} » reviendra à sa version du dernier commit. Les modifications non commitées seront perdues.")
+                    tr!("« {rel} » reviendra à sa version du dernier commit. Les modifications non commitées seront perdues.", rel = rel)
                 },
-                "Restaurer",
+                tr!("Restaurer"),
             ),
             Confirm::BurstRestore(id) => {
                 let (n, created) = self
@@ -1725,12 +1729,14 @@ impl App {
                     .map(|b| (b.restorable().len(), b.files.values().filter(|a| matches!(a, Act::Created)).count()))
                     .unwrap_or((0, 0));
                 (
-                    "Annuler toute la passe ?",
+                    tr!("Annuler toute la passe ?"),
                     format!(
-                        "{n} fichier(s) reviennent à leur état d’avant la passe{}. Tu pourras la rétablir ensuite.",
-                        if created > 0 { format!(" ({created} fichier(s) créés partent à la corbeille)") } else { String::new() }
+                        "{}{}. {}",
+                        tr!("{n} fichier revient à son état d’avant la passe|{n} fichiers reviennent à leur état d’avant la passe", n = n),
+                        if created > 0 { format!(" ({})", tr!("{n} fichier créé part à la corbeille|{n} fichiers créés partent à la corbeille", n = created)) } else { String::new() },
+                        tr!("Tu pourras la rétablir ensuite.")
                     ),
-                    "Annuler la passe",
+                    tr!("Annuler la passe"),
                 )
             }
         };
@@ -1748,7 +1754,7 @@ impl App {
                     if ui.add(egui::Button::new(RichText::new(yes).color(Color32::WHITE).strong()).fill(p.del)).clicked() {
                         answer = Some(true);
                     }
-                    if ui.button("Annuler").clicked() {
+                    if ui.button(tr!("Annuler")).clicked() {
                         answer = Some(false);
                     }
                 });
@@ -1776,13 +1782,13 @@ impl App {
         }
         // F1 : les commandes avec raccourci, plus quelques gestes sans commande.
         let mut help = cmds;
-        let geste = |label: &str, keys: &str| Command::new("", label).group("Gestes").keys(keys).enabled(false);
+        let geste = |label: &str, keys: &str| Command::new("", label).group(tr!("Gestes")).keys(keys).enabled(false);
         help.extend([
-            geste("Ouvrir", "Entrée"),
-            geste("Aller au fichier qui commence par…", "Lettres"),
-            geste("Déplacer vers un dossier (copier avec Ctrl)", "Glisser"),
-            geste("Ouvrir un dossier dans un onglet", "Clic molette"),
-            geste("Étendre la sélection", "Maj+flèches"),
+            geste(tr!("Ouvrir"), "Entrée"),
+            geste(tr!("Aller au fichier qui commence par…"), "Lettres"),
+            geste(tr!("Déplacer vers un dossier (copier avec Ctrl)"), "Glisser"),
+            geste(tr!("Ouvrir un dossier dans un onglet"), "Clic molette"),
+            geste(tr!("Étendre la sélection"), "Maj+flèches"),
         ]);
         socle::ui::help_window(&ctx, &p, &mut self.show_help, &help);
     }
@@ -1809,7 +1815,7 @@ fn paint_galley_right(ui: &Ui, rect: Rect, right: f32, text: &str, color: Color3
 /// « 14:32:05 → 14:34:10 » (ou « → en cours »).
 fn burst_when(b: &crate::bursts::Burst) -> String {
     let t = |t: std::time::SystemTime| chrono::DateTime::<chrono::Local>::from(t).format("%H:%M:%S").to_string();
-    if b.open() { format!("{} → en cours", t(b.start)) } else { format!("{} → {}", t(b.start), t(b.end)) }
+    if b.open() { tr!("{debut} → en cours", debut = t(b.start)) } else { format!("{} → {}", t(b.start), t(b.end)) }
 }
 
 /// Lignes d'un diff (fichier seul ou passe de plusieurs fichiers), virtualisées.

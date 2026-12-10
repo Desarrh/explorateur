@@ -8,6 +8,7 @@ use crate::app::{Action, App};
 use crate::fsx;
 use egui::{pos2, vec2, Align2, Color32, CornerRadius, FontId, Rect, RichText, Sense, Stroke, StrokeKind, Ui};
 use socle::theme::blend;
+use socle::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -70,7 +71,7 @@ fn children_of(dir: &Path, sizes: &HashMap<PathBuf, u64>, depth: usize, budget: 
         if s > 0 {
             v.push(Node {
                 path: dir.to_path_buf(),
-                name: format!("{n} autres éléments"),
+                name: tr!("{n} autre élément|{n} autres éléments", n = n),
                 size: s,
                 is_dir: false,
                 ext: String::new(),
@@ -285,18 +286,18 @@ impl App {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.add_space(12.0);
-            ui.label(RichText::new("Carte de l’espace").size(14.0).strong());
+            ui.label(RichText::new(tr!("Carte de l’espace")).size(14.0).strong());
             if st.tree.is_some() {
                 ui.label(RichText::new(fsx::human_size(total)).color(p.muted).size(12.5));
             }
             if pending_sizes > 0 || st.rx.is_some() {
                 ui.spinner();
-                let msg = if pending_sizes > 0 { format!("calcul de {pending_sizes} dossier(s)…") } else { "lecture…".into() };
+                let msg = if pending_sizes > 0 { tr!("calcul de {n} dossier…|calcul de {n} dossiers…", n = pending_sizes) } else { tr!("lecture…").into() };
                 ui.label(RichText::new(msg).color(p.muted).size(12.0));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(12.0);
-                for (k, label) in [(Kind::Other, "Autres"), (Kind::Archive, "Archives, programmes"), (Kind::Audio, "Audio"), (Kind::Video, "Vidéos"), (Kind::Image, "Images"), (Kind::Folder, "Dossiers")] {
+                for (k, label) in [(Kind::Other, tr!("Autres")), (Kind::Archive, tr!("Archives, programmes")), (Kind::Audio, "Audio"), (Kind::Video, tr!("Vidéos")), (Kind::Image, "Images"), (Kind::Folder, tr!("Dossiers"))] {
                     ui.label(RichText::new(label).size(11.5).color(p.muted));
                     let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
                     ui.painter().rect_filled(r, CornerRadius::same(2), base_color(&p, k));
@@ -309,11 +310,11 @@ impl App {
         let area = Rect::from_min_max(area.min, pos2(area.max.x, area.max.y - 8.0));
         let resp = ui.allocate_rect(area, Sense::click());
         let Some(tree) = st.tree.as_ref() else {
-            ui.painter().text(area.center(), Align2::CENTER_CENTER, "Lecture du dossier…", FontId::proportional(14.0), p.muted);
+            ui.painter().text(area.center(), Align2::CENTER_CENTER, tr!("Lecture du dossier…"), FontId::proportional(14.0), p.muted);
             return;
         };
         if total == 0 {
-            let msg = if pending_sizes > 0 { "Calcul des tailles…" } else { "Ce dossier ne contient aucun octet" };
+            let msg = if pending_sizes > 0 { tr!("Calcul des tailles…") } else { tr!("Ce dossier ne contient aucun octet") };
             ui.painter().text(area.center(), Align2::CENTER_CENTER, msg, FontId::proportional(14.0), p.muted);
             return;
         }
@@ -353,8 +354,8 @@ impl App {
         if let Some(i) = hovered {
             let t = &st.tiles[i];
             let pct = t.size as f64 * 100.0 / total.max(1) as f64;
-            let where_ = if t.rest { format!("dans {}", t.path.display()) } else { t.path.display().to_string() };
-            let resp = resp.clone().on_hover_text(format!("{}\n{} · {:.1} % du dossier\n{}", t.name, fsx::human_size(t.size), pct, where_));
+            let where_ = if t.rest { tr!("dans {chemin}", chemin = t.path.display()) } else { t.path.display().to_string() };
+            let resp = resp.clone().on_hover_text(format!("{}\n{}\n{}", t.name, tr!("{taille} · {pct} % du dossier", taille = fsx::human_size(t.size), pct = format!("{pct:.1}")), where_));
             if !t.rest {
                 if resp.clicked() {
                     acts.push(if t.is_dir { Action::Navigate(t.path.clone()) } else { Action::SelectOnly(t.path.clone()) });
@@ -372,15 +373,15 @@ impl App {
             let Some((path, is_dir)) = &menu else { return };
             ui.label(RichText::new(path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()).strong());
             ui.separator();
-            if ui.button(if *is_dir { "Ouvrir le dossier" } else { "Ouvrir" }).clicked() {
+            if ui.button(if *is_dir { tr!("Ouvrir le dossier") } else { tr!("Ouvrir") }).clicked() {
                 acts.push(if *is_dir { Action::Navigate(path.clone()) } else { Action::Open(path.clone()) });
                 ui.close();
             }
-            if ui.button("Afficher dans la liste").clicked() {
+            if ui.button(tr!("Afficher dans la liste")).clicked() {
                 acts.push(Action::ShowInFolder(path.clone()));
                 ui.close();
             }
-            if ui.button("Mettre à la corbeille").clicked() {
+            if ui.button(tr!("Mettre à la corbeille")).clicked() {
                 acts.push(Action::TrashPaths(vec![path.clone()]));
                 ui.close();
             }
