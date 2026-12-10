@@ -5,6 +5,7 @@ use crate::ops::{Op, OpEvent, Ops};
 use socle::theme::{self, Palette};
 use crate::thumbs::Thumbs;
 use crate::winx;
+use socle::tr;
 use crossbeam_channel::{unbounded, Receiver, Sender};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
@@ -123,9 +124,9 @@ pub enum Act {
 impl Act {
     pub fn label(self) -> &'static str {
         match self {
-            Act::Created => "créé",
-            Act::Modified => "modifié",
-            Act::Removed => "supprimé",
+            Act::Created => tr!("créé"),
+            Act::Modified => tr!("modifié"),
+            Act::Removed => tr!("supprimé"),
         }
     }
 }
@@ -233,7 +234,7 @@ impl Tab {
 
     pub fn title(&self) -> String {
         if crate::recents::is_recents(&self.path) {
-            return "Récents".into();
+            return tr!("Récents").into();
         }
         self.path
             .file_name()
@@ -574,6 +575,10 @@ impl Settings {
     }
 }
 
+/// Textes avec `\` ou `"` : hors de portée de `i18n::missing`, leur anglais est écrit à la main.
+const NOM_INTERDIT: &str = "Un nom ne peut pas contenir \\ / : * ? \" < > |";
+const LECTEUR_ABSENT: &str = "Lecteur universel introuvable (C:\\Dev\\lecteur-universel)";
+
 /// Petit alias pour garder le nom `git` libre pour le module.
 type Git2 = git::Git;
 
@@ -582,7 +587,7 @@ impl App {
         // Anciennes épingles (liste unique) → groupe « Épinglés ».
         if !s.pinned.is_empty() && s.pin_groups.is_empty() {
             let paths = std::mem::take(&mut s.pinned);
-            s.pin_groups.push(crate::places::PinGroup { name: "Épinglés".into(), paths, collapsed: false });
+            s.pin_groups.push(crate::places::PinGroup { name: tr!("Épinglés").into(), paths, collapsed: false });
         }
         s.pinned.clear();
         let ctx = ctx.clone();
@@ -616,13 +621,13 @@ impl App {
                 }
             }
         };
-        add("Bureau", dirs::desktop_dir());
-        add("Documents", dirs::document_dir());
-        add("Téléchargements", dirs::download_dir());
-        add("Images", dirs::picture_dir());
-        add("Musique", dirs::audio_dir());
-        add("Vidéos", dirs::video_dir());
-        add("Dossier perso", dirs::home_dir());
+        add(tr!("Bureau"), dirs::desktop_dir());
+        add(tr!("Documents"), dirs::document_dir());
+        add(tr!("Téléchargements"), dirs::download_dir());
+        add(tr!("Images"), dirs::picture_dir());
+        add(tr!("Musique"), dirs::audio_dir());
+        add(tr!("Vidéos"), dirs::video_dir());
+        add(tr!("Dossier perso"), dirs::home_dir());
 
         // Dossiers transmis par une 2ᵉ instance (socle::instance, branché dans main.rs) :
         // plus de sondage, le thread du socle dort dans le tube nommé (0 % CPU au repos).
@@ -766,8 +771,8 @@ impl App {
             app.start_update_check(false);
         }
         // Plantage depuis la dernière fois ? On le signale une fois (socle::crash).
-        if let Some(msg) = socle::crash::pending(app_name()) {
-            app.toast(format!("L’explorateur s’est fermé brutalement la dernière fois ({msg}) — détails : {}", socle::crash::log_path(APP).display()), true);
+        if let Some(msg) = socle::crash::pending_toast(app_name(), APP) {
+            app.toast(msg, true);
         }
         app
     }
@@ -789,7 +794,7 @@ impl App {
             self.ctx.request_repaint_after(d);
         }
         if let Some(e) = self.saver.take_error() {
-            self.toast(format!("Réglages non enregistrés : {e}"), true);
+            self.toast(tr!(socle::i18n::txt::REGLAGES_ERREUR, e = e), true);
         }
     }
 
@@ -1313,9 +1318,9 @@ impl App {
                     }
                     self.sizes_for = None; // recalculer les tailles affichées
                     if errors.is_empty() {
-                        self.toast(format!("{label} terminée"), false);
+                        self.toast(tr!("{label} terminée", label = label), false);
                     } else {
-                        self.toast(format!("{label} : {}", errors.join(" · ")), true);
+                        self.toast(tr!("{label} : {erreurs}", label = label, erreurs = errors.join(" · ")), true);
                     }
                     if self.repo.is_some() {
                         self.git_dirty_at = Some(Instant::now());
@@ -1422,15 +1427,15 @@ impl App {
                             }
                             self.bursts.add_raw(&root, r.raw);
                             self.bursts.set_snapshot(&root, r.post);
-                            let mut msg = if redo { format!("Passe rétablie ({n} fichier(s))") } else { format!("Passe annulée : {n} fichier(s) remis comme avant") };
+                            let mut msg = if redo { tr!("Passe rétablie ({n} fichier)|Passe rétablie ({n} fichiers)", n = n) } else { tr!("Passe annulée : {n} fichier remis comme avant|Passe annulée : {n} fichiers remis comme avant", n = n) };
                             if kept > 0 {
-                                msg.push_str(&format!(" ; {kept} laissé(s) tel(s) quel(s) (état d’avant inconnu)"));
+                                msg = tr!("{debut} ; {n} laissé tel quel (état d’avant inconnu)|{debut} ; {n} laissés tels quels (état d’avant inconnu)", debut = msg, n = kept);
                             }
                             self.toast(msg, false);
                         }
                         Err(e) => {
                             // État du disque incertain : nouvel instantané de base.
-                            self.toast(format!("Restauration de la passe impossible : {e}"), true);
+                            self.toast(tr!("Restauration de la passe impossible : {e}", e = e), true);
                             self.git.send(git::Req::Snapshot { root: root.clone(), base: None, files: vec![], why: 0 });
                         }
                     }
@@ -1442,14 +1447,14 @@ impl App {
                         if what == "Commit" && ok {
                             r.msg.clear();
                         }
-                        let text = if msg.is_empty() { format!("{what} : OK") } else { format!("{what} : {msg}") };
+                        let text = if msg.is_empty() { tr!("{what} : OK", what = what) } else { tr!("{what} : {msg}", what = what, msg = msg) };
                         r.last = Some((text.clone(), ok));
                     }
                     if what == "git init" {
                         self.repo_for = None;
                         self.repo = None;
                     }
-                    self.toast(if ok { format!("{what} réussi") } else { format!("{what} : {msg}") }, !ok);
+                    self.toast(if ok { tr!("{what} réussi", what = what) } else { tr!("{what} : {msg}", what = what, msg = msg) }, !ok);
                     self.git.send(git::Req::Status(root));
                 }
             }
@@ -2074,7 +2079,7 @@ impl App {
                 } else if p.exists() {
                     let _ = open::that_detached(&p);
                 } else {
-                    self.toast(format!("Introuvable : {}", p.display()), true);
+                    self.toast(tr!("Introuvable : {chemin}", chemin = p.display()), true);
                 }
             }
             Action::NewTab(p) => {
@@ -2125,7 +2130,7 @@ impl App {
                         let _ = open::that_detached(&p);
                     }
                 } else if let Err(e) = open::that_detached(&p) {
-                    self.toast(format!("Impossible d’ouvrir : {e}"), true);
+                    self.toast(tr!("Impossible d’ouvrir : {e}", e = e), true);
                 }
             }
             Action::Select { path, ctrl, shift } => {
@@ -2181,14 +2186,16 @@ impl App {
                 }
                 #[cfg(windows)]
                 winx::set_files(&sel, cut);
-                self.toast(
-                    format!("{} élément(s) {} — Ctrl+V pour coller", sel.len(), if cut { "coupé(s)" } else { "copié(s)" }),
-                    false,
-                );
+                let msg = if cut {
+                    tr!("{n} élément coupé — Ctrl+V pour coller|{n} éléments coupés — Ctrl+V pour coller", n = sel.len())
+                } else {
+                    tr!("{n} élément copié — Ctrl+V pour coller|{n} éléments copiés — Ctrl+V pour coller", n = sel.len())
+                };
+                self.toast(msg, false);
             }
             Action::Paste(dst) => {
                 if crate::recents::is_recents(&dst) {
-                    self.toast("« Récents » n’est pas un vrai dossier : colle dans un dossier", true);
+                    self.toast(tr!("« Récents » n’est pas un vrai dossier : colle dans un dossier"), true);
                     return;
                 }
                 #[cfg(windows)]
@@ -2234,14 +2241,14 @@ impl App {
                     return;
                 }
                 if new_name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) {
-                    self.toast("Un nom ne peut pas contenir \\ / : * ? \" < > |", true);
+                    self.toast(tr!(NOM_INTERDIT), true);
                     return;
                 }
                 let target = r.path.with_file_name(&new_name);
                 // (même fichier à la casse près, accents compris : « Été » → « été »)
                 let same = target.to_string_lossy().to_lowercase() == r.path.to_string_lossy().to_lowercase();
                 if target.exists() && !same {
-                    self.toast(format!("« {new_name} » existe déjà"), true);
+                    self.toast(tr!("« {nom} » existe déjà", nom = new_name), true);
                     return;
                 }
                 match std::fs::rename(&r.path, &target) {
@@ -2253,7 +2260,7 @@ impl App {
                         self.recompute_view(self.active);
                         self.apply(Action::Select { path: target, ctrl: false, shift: false });
                     }
-                    Err(e) => self.toast(format!("Renommage impossible : {e}"), true),
+                    Err(e) => self.toast(tr!("Renommage impossible : {e}", e = e), true),
                 }
             }
             Action::CancelRename => self.tab_mut().renaming = None,
@@ -2261,10 +2268,10 @@ impl App {
                 let folder = matches!(a, Action::NewFolder);
                 let dir = self.tab().path.clone();
                 if crate::recents::is_recents(&dir) {
-                    self.toast("« Récents » n’est pas un vrai dossier : rien ne peut y être créé", true);
+                    self.toast(tr!("« Récents » n’est pas un vrai dossier : rien ne peut y être créé"), true);
                     return;
                 }
-                let p = fsx::unique_name(&dir, if folder { "Nouveau dossier" } else { "Nouveau fichier.txt" });
+                let p = fsx::unique_name(&dir, if folder { tr!("Nouveau dossier") } else { tr!("Nouveau fichier.txt") });
                 let r = if folder { std::fs::create_dir(&p) } else { std::fs::write(&p, b"") };
                 match r {
                     Ok(()) => {
@@ -2274,7 +2281,7 @@ impl App {
                         self.apply(Action::Select { path: p.clone(), ctrl: false, shift: false });
                         self.apply(Action::StartRename(p));
                     }
-                    Err(e) => self.toast(format!("Création impossible : {e}"), true),
+                    Err(e) => self.toast(tr!("Création impossible : {e}", e = e), true),
                 }
             }
             Action::CopyPath => {
@@ -2285,7 +2292,7 @@ impl App {
                     sel.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join("\r\n")
                 };
                 self.ctx.copy_text(text);
-                self.toast("Chemin copié", false);
+                self.toast(tr!("Chemin copié"), false);
             }
             Action::Pin(p) => self.apply_place(crate::places::PlaceAction::PinInto(p, 0)),
             Action::Unpin(p) => self.apply_place(crate::places::PlaceAction::Unpin(p)),
@@ -2293,7 +2300,7 @@ impl App {
             Action::Terminal(p) => winx::open_terminal(&p),
             Action::Code(p) => {
                 if !winx::open_in_code(&p) {
-                    self.toast("VS Code introuvable (commande `code`)", true);
+                    self.toast(tr!("VS Code introuvable (commande `code`)"), true);
                 }
             }
             Action::Reveal(p) => winx::reveal_in_explorer(&p),
@@ -2426,9 +2433,9 @@ impl App {
                         crate::ops::Undo::Moved(v) => self.ops.submit(Op::MoveBack(v)),
                         crate::ops::Undo::Trashed { paths, at } => self.ops.submit(Op::Restore { paths, since: at }),
                     }
-                    self.toast(format!("Annulation : {label}"), false);
+                    self.toast(tr!("Annulation : {label}", label = label), false);
                 }
-                None => self.toast("Rien à annuler", false),
+                None => self.toast(tr!("Rien à annuler"), false),
             },
             Action::Zip(paths) => {
                 if paths.is_empty() {
@@ -2465,7 +2472,7 @@ impl App {
             }
             Action::ToOtherPane(mv) => {
                 let Some(o) = self.split_other else {
-                    self.toast("Ouvre le double volet avec F3", false);
+                    self.toast(tr!("Ouvre le double volet avec F3"), false);
                     return;
                 };
                 let dst = self.tabs[o].path.clone();
@@ -2507,16 +2514,16 @@ impl App {
             Action::ClaudeHere(p) => {
                 let dir = if p.is_dir() { p } else { p.parent().map(|x| x.to_path_buf()).unwrap_or(p) };
                 if winx::open_claude_code(&dir) {
-                    self.toast("Nouvelle session Claude Code ouverte dans l’app Claude", false);
+                    self.toast(tr!("Nouvelle session Claude Code ouverte dans l’app Claude"), false);
                 } else {
-                    self.toast("App Claude introuvable : Claude Code lancé dans un terminal", false);
+                    self.toast(tr!("App Claude introuvable : Claude Code lancé dans un terminal"), false);
                 }
             }
             Action::NativeMenu(v) => self.native_menu = Some(v),
             Action::CheckUpdate => self.start_update_check(true),
             Action::InstallUpdate => {
                 if let Some(r) = self.update.clone() {
-                    self.update_busy = Some("Téléchargement de la mise à jour…");
+                    self.update_busy = Some(tr!("Téléchargement de la mise à jour…"));
                     let (tx, ctx) = (self.update_tx.clone(), self.ctx.clone());
                     std::thread::spawn(move || {
                         let res = UPDATER.install(&r, &|_| {}).and_then(|exe| socle::update::relaunch(&exe));
@@ -2529,14 +2536,14 @@ impl App {
                 Some(exe) => {
                     crate::viewer::open(exe, &v);
                 }
-                None => self.toast("Lecteur universel introuvable (C:\\Dev\\lecteur-universel)", true),
+                None => self.toast(tr!(LECTEUR_ABSENT), true),
             },
             Action::Convert(fmt, files) => match self.viewer.clone() {
                 Some(viewer) => {
-                    self.toast(format!("Conversion en {} de {} fichier(s)…", fmt.to_uppercase(), files.len()), false);
+                    self.toast(tr!("Conversion en {format} de {n} fichier…|Conversion en {format} de {n} fichiers…", format = fmt.to_uppercase(), n = files.len()), false);
                     self.ops.submit(Op::Convert { viewer, fmt, files });
                 }
-                None => self.toast("Lecteur universel introuvable (C:\\Dev\\lecteur-universel)", true),
+                None => self.toast(tr!(LECTEUR_ABSENT), true),
             },
         }
     }
@@ -2567,7 +2574,7 @@ impl App {
         let Some(b) = self.bursts.get(id) else { return };
         let to = if redo { b.undo.clone() } else { b.before.clone() };
         let (Some(to), Some(base)) = (to, self.bursts.snapshot_of(&b.root)) else {
-            self.toast("Pas d’instantané git pour cette passe : restauration impossible", true);
+            self.toast(tr!("Pas d’instantané git pour cette passe : restauration impossible"), true);
             return;
         };
         let (root, files) = (b.root.clone(), b.restorable());
@@ -2588,25 +2595,25 @@ impl App {
     pub fn set_default_explorer(&mut self, on: bool) {
         // Lancé depuis une app empaquetée : le registre écrit serait celui de son conteneur.
         if winx::virtualized() {
-            self.toast("Explorateur a été lancé depuis une autre app (conteneur) : relance-le depuis le menu Démarrer pour changer ce réglage", true);
+            self.toast(tr!("Explorateur a été lancé depuis une autre app (conteneur) : relance-le depuis le menu Démarrer pour changer ce réglage"), true);
             self.is_default = winx::default_explorer::is_enabled();
             return;
         }
         if on {
             match winx::default_explorer::enable() {
-                Ok(()) => self.toast("Explorateur est maintenant l’explorateur par défaut (Win+E, dossiers)", false),
-                Err(e) => self.toast(format!("Impossible : {e}"), true),
+                Ok(()) => self.toast(tr!("Explorateur est maintenant l’explorateur par défaut (Win+E, dossiers)"), false),
+                Err(e) => self.toast(tr!("Impossible d’en faire l’explorateur par défaut : {e}", e = e), true),
             }
         } else {
             winx::default_explorer::disable();
-            self.toast("L’Explorateur Windows est de nouveau l’explorateur par défaut", false);
+            self.toast(tr!("L’Explorateur Windows est de nouveau l’explorateur par défaut"), false);
         }
         self.is_default = winx::default_explorer::is_enabled();
     }
 
     pub fn start_update_check(&mut self, manual: bool) {
         self.s.last_update_check = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-        self.update_busy = Some("Recherche de mise à jour…");
+        self.update_busy = Some(tr!(socle::i18n::txt::MAJ_VERIF));
         let (tx, ctx) = (self.update_tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             let res = UPDATER.check();
@@ -2621,8 +2628,8 @@ impl App {
             match m {
                 UpdateMsg::Checked { manual, res } => match res {
                     Ok(Some(r)) => self.update = Some(r),
-                    Ok(None) if manual => self.toast(format!("Tu as la dernière version ({})", env!("CARGO_PKG_VERSION")), false),
-                    Err(e) if manual => self.toast(format!("Vérification impossible : {e}"), true),
+                    Ok(None) if manual => self.toast(tr!("Tu as la dernière version ({v})", v = env!("CARGO_PKG_VERSION")), false),
+                    Err(e) if manual => self.toast(tr!("Vérification impossible : {e}", e = e), true),
                     _ => {}
                 },
                 UpdateMsg::Installed(Ok(())) => {
@@ -2630,7 +2637,7 @@ impl App {
                     self.flush_settings(None);
                     std::process::exit(0);
                 }
-                UpdateMsg::Installed(Err(e)) => self.toast(format!("Mise à jour impossible : {e}"), true),
+                UpdateMsg::Installed(Err(e)) => self.toast(tr!(socle::i18n::txt::MAJ_IMPOSSIBLE, e = e), true),
             }
         }
     }
