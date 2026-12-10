@@ -1705,3 +1705,12 @@ fn depot_deplacer_ou_copier() {
     assert!(drop_moves(&autre, &dst, true, false));
     assert!(!drop_moves(&meme, &dst, false, true));
 }
+
+/// Tous les textes de l'interface ont leur anglais (`lang/en.txt`), au bon format.
+#[test]
+fn anglais_complet() {
+    let en = include_str!("../lang/en.txt");
+    socle::i18n::check(en).unwrap_or_else(|e| panic!("{e:#?}"));
+    let manque = socle::i18n::missing(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), en);
+    assert!(manque.is_empty(), "textes sans anglais : {manque:#?}");
+}

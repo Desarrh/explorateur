@@ -27,6 +27,8 @@ pub enum Sort {
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Settings {
+    /// Langue de l'interface : "" = celle de Windows, sinon "fr" ou "en" (`socle::i18n`).
+    pub langue: String,
     pub dark: bool,
     pub dev: bool,
     pub grid: bool,
@@ -77,6 +79,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            langue: String::new(),
             dark: false,
             dev: false,
             grid: false,

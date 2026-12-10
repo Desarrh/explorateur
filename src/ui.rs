@@ -336,6 +336,10 @@ impl App {
             self.quick_menu(ui, &cur, &mut acts);
             self.actions.extend(acts);
             ui.separator();
+            ui.horizontal(|ui| {
+                ui.label(socle::tr!(socle::i18n::txt::LANGUE));
+                socle::i18n::setting(ui, &mut self.s.langue);
+            });
             ui.checkbox(&mut self.s.auto_update, "Chercher les mises à jour automatiquement");
             if ui
                 .button(format!("Vérifier les mises à jour (v{})", env!("CARGO_PKG_VERSION")))

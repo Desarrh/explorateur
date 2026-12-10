@@ -390,7 +390,10 @@ fn main() {
     ctx.set_request_repaint_callback(move |info| {
         let _ = p2.send_event(UserEvent::RepaintAt(Instant::now() + info.delay));
     });
-    let mut runner = Runner { ctx, proxy, gfx: None, app: None, settings: Some(app::Settings::load()), next_repaint: None, instance, started: false, #[cfg(windows)] shellwin: None };
+    let settings = app::Settings::load();
+    // Langue de l'interface (avant la 1re image) : celle des réglages, sinon celle de Windows.
+    socle::i18n::init(&[("en", include_str!("../lang/en.txt"))], &settings.langue);
+    let mut runner = Runner { ctx, proxy, gfx: None, app: None, settings: Some(settings), next_repaint: None, instance, started: false, #[cfg(windows)] shellwin: None };
     let _ = event_loop.run_app(&mut runner);
     let _ = &runner.proxy;
 }

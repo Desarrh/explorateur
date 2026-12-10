@@ -1,0 +1,4 @@
+# Anglais de l'Explorateur. Une ligne par texte : « français = English ». Anglais américain, écrit à la
+# main, vocabulaire de File Explorer (folder, drive, Recycle Bin, This PC, shortcut, Properties…).
+# Voir C:\Dev\socle\MIGRATION.md § 10 (checklist qualité) et STACK.md § Traduction.
+@nom = English

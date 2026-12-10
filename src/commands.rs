@@ -66,10 +66,17 @@ impl App {
             c("aide", "Raccourcis clavier", "Outils", "F1", Icon::Keyboard),
             c("palette", "Palette de commandes", "Outils", "Ctrl+K", Icon::Command),
         ]
+        .into_iter()
+        .chain(socle::i18n::commands())
+        .collect()
     }
 
     /// Exécute une commande choisie dans la palette.
     pub fn run_command(&mut self, id: &str) {
+        if let Some(code) = socle::i18n::run_command(id) {
+            self.s.langue = code.into();
+            return;
+        }
         let cur: PathBuf = self.tab().path.clone();
         let sel = self.tab().selection();
         let a = match id {
