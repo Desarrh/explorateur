@@ -10,6 +10,7 @@ mod extras;
 mod fsx;
 mod git;
 mod index;
+mod mesure;
 mod ops;
 mod partage;
 mod partage_ui;
@@ -68,6 +69,8 @@ struct Runner {
     /// Fenêtre inscrite auprès du Shell (« Afficher dans le dossier »), si explorateur par défaut.
     #[cfg(windows)]
     shellwin: Option<shellwin::ShellWin>,
+    /// Banc de mesure (mode test + `EXPLORATEUR_MESURE`).
+    mesure: Option<mesure::Mesure>,
 }
 
 impl Runner {
@@ -75,6 +78,11 @@ impl Runner {
         let (Some(gfx), Some(app)) = (self.gfx.as_mut(), self.app.as_mut()) else { return };
         let size = gfx.window.inner_size();
         let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else { return };
+        let debut = Instant::now();
+        if let Some(m) = self.mesure.as_mut() {
+            let centre = egui::pos2(size.width as f32 / 2.0, size.height as f32 / 2.0) / gfx.window.scale_factor() as f32;
+            m.avant(gfx.egui.egui_input_mut(), centre);
+        }
 
         let mut raw = gfx.egui.take_egui_input(&gfx.window);
         // Mode test : la fenêtre invisible n'a jamais le focus, le socle le simule pour egui.
@@ -101,6 +109,11 @@ impl Runner {
             gfx.renderer.render(&mut target, &prims, &out.textures_delta, out.pixels_per_point);
         }
         let _ = buf.present();
+        if let Some(m) = self.mesure.as_mut() {
+            if m.apres(debut, app) {
+                gfx.window.request_redraw();
+            }
+        }
         // 1re image affichée : la version (peut-être à l'essai après une mise à jour) est validée.
         if !self.started {
             self.started = true;
@@ -404,10 +417,14 @@ fn main() {
     ctx.set_request_repaint_callback(move |info| {
         let _ = p2.send_event(UserEvent::RepaintAt(Instant::now() + info.delay));
     });
-    let settings = app::Settings::load();
+    let mut settings = app::Settings::load();
+    let mesure = mesure::Mesure::depuis_env();
+    if let Some(m) = &mesure {
+        m.regler(&mut settings);
+    }
     // Langue de l'interface (avant la 1re image) : celle des réglages, sinon celle de Windows.
     socle::i18n::init(&[("en", include_str!("../lang/en.txt"))], &settings.langue);
-    let mut runner = Runner { ctx, proxy, gfx: None, app: None, settings: Some(settings), next_repaint: None, instance, started: false, #[cfg(windows)] shellwin: None };
+    let mut runner = Runner { ctx, proxy, gfx: None, app: None, settings: Some(settings), next_repaint: None, instance, started: false, #[cfg(windows)] shellwin: None, mesure };
     let _ = event_loop.run_app(&mut runner);
     let _ = &runner.proxy;
 }
