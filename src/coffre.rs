@@ -4,8 +4,10 @@
 //! - une **clé maître** aléatoire de 256 bits chiffre le contenu (XChaCha20-Poly1305, nonce aléatoire
 //!   de 192 bits renouvelé à chaque écriture, tout l'en-tête en données associées) ;
 //! - elle est **enveloppée deux fois** : par le mot de passe (Argon2id → clé d'enveloppe →
-//!   XChaCha20-Poly1305) et, si Windows Hello est activé, par DPAPI (compte Windows) après une
-//!   vérification Windows Hello.
+//!   XChaCha20-Poly1305) et, si Windows Hello est activé, par une clé Windows Hello
+//!   (`KeyCredentialManager`, clé privée dans le TPM) : elle signe un défi fixe, et la clé
+//!   d'enveloppe est le SHA-256 de cette signature. Sans geste Hello, pas de signature, donc pas
+//!   de clé : la vérification ne se fait pas « dans l'appli », elle est dans le calcul.
 //!
 //! Rien n'est écrit en clair : le contenu n'existe déchiffré qu'en mémoire (effacé par `zeroize`
 //! à la fermeture), l'écriture passe par un fichier temporaire qui ne contient que du chiffré.
@@ -134,6 +136,86 @@ fn envelopper(cle: &[u8; CLE], mdp: &str, kdf: Kdf) -> Result<([u8; SEL], [u8; N
     Ok((sel, env))
 }
 
+// ---------- Noms de fichiers (un coffre reçu peut contenir des noms piégés) ----------
+
+/// Nom de fichier sans danger pour l'écrire dans un dossier : dernier élément seulement, sans
+/// `\ / :` ni caractères de contrôle, ni points ou espaces finaux (Windows les retire), jamais
+/// vide, `.`, `..` ni nom réservé (`CON`, `NUL`, `COM1`…, même avec une extension).
+pub fn nom_sur(nom: &str) -> String {
+    let dernier = nom.rsplit(['\\', '/']).next().unwrap_or("");
+    let propre: String = dernier.chars().filter(|c| !c.is_control() && !matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*')).collect();
+    let propre = propre.trim().trim_end_matches(['.', ' ']).to_string();
+    let base = propre.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
+    let reserve = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || (base.len() == 4 && (base.starts_with("COM") || base.starts_with("LPT")) && base.as_bytes()[3].is_ascii_digit());
+    if propre.is_empty() || propre == "." || propre == ".." || reserve {
+        tr!("fichier").to_string()
+    } else {
+        propre
+    }
+}
+
+// ---------- Enveloppe Windows Hello ----------
+
+/// Marque d'une enveloppe Windows Hello (`KeyCredentialManager`). Toute autre enveloppe non vide
+/// est l'ancienne (DPAPI, v0.5.0 de développement) : elle n'est plus lue.
+const HELLO_V2: &[u8; 4] = b"KCM2";
+const ID: usize = 16;
+
+/// Défi signé par la clé Windows Hello : fixe pour un coffre (son identifiant).
+pub fn defi_hello(id: &[u8; ID]) -> Vec<u8> {
+    [b"Explorateur coffre Windows Hello v2".as_slice(), id].concat()
+}
+
+fn kek_hello(signature: &[u8]) -> Zeroizing<[u8; CLE]> {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(b"Explorateur coffre KEK Hello v2");
+    h.update(signature);
+    Zeroizing::new(h.finalize().into())
+}
+
+fn aad_hello(kdf: Kdf, sel: &[u8; SEL], id: &[u8; ID]) -> Vec<u8> {
+    [aad_mdp(kdf, sel).as_slice(), HELLO_V2, id].concat()
+}
+
+/// Identifiant de la clé Windows Hello d'une enveloppe v2.
+pub fn id_hello(env: &[u8]) -> Option<[u8; ID]> {
+    env.strip_prefix(HELLO_V2.as_slice())?.get(..ID)?.try_into().ok()
+}
+
+/// Le coffre a l'ancienne enveloppe (DPAPI seule).
+pub fn hello_ancien_de(c: &Coffre) -> bool {
+    hello_ancien(&c.hello)
+}
+
+/// Ancienne enveloppe (DPAPI seule) : à remplacer, jamais lue.
+pub fn hello_ancien(env: &[u8]) -> bool {
+    !env.is_empty() && id_hello(env).is_none()
+}
+
+/// Enveloppe la clé maître avec la signature Windows Hello du défi.
+pub fn envelopper_hello(cle: &[u8; CLE], kdf: Kdf, sel: &[u8; SEL], id: &[u8; ID], signature: &[u8]) -> Result<Vec<u8>, String> {
+    let nonce = alea::<NONCE>()?;
+    let ct = chiffre(&kek_hello(signature), &nonce, cle, &aad_hello(kdf, sel, id))?;
+    Ok([HELLO_V2.as_slice(), id, &nonce, &ct].concat())
+}
+
+/// Clé maître à partir de la signature (`None` : autre signature ou enveloppe modifiée).
+pub fn ouvrir_enveloppe_hello(env: &[u8], kdf: Kdf, sel: &[u8; SEL], signature: &[u8]) -> Option<Zeroizing<[u8; CLE]>> {
+    let id = id_hello(env)?;
+    let reste = env.get(HELLO_V2.len() + ID..)?;
+    if reste.len() != NONCE + ENVELOPPE {
+        return None;
+    }
+    let k = dechiffre(&kek_hello(signature), &reste[..NONCE], &reste[NONCE..], &aad_hello(kdf, sel, &id))?;
+    let mut out = Zeroizing::new([0u8; CLE]);
+    (k.len() == CLE).then(|| {
+        out.copy_from_slice(&k);
+        out
+    })
+}
+
 // ---------- Contenu ↔ octets (longueurs bornées, lecture stricte) ----------
 
 fn pousse(v: &mut Vec<u8>, b: &[u8]) {
@@ -187,7 +269,7 @@ fn deserialise(b: &[u8]) -> Option<Contenu> {
         c.notes.push(Note { titre, texte });
     }
     for _ in 0..r.u32()? {
-        let nom = r.texte()?;
+        let nom = nom_sur(&r.texte()?);
         let donnees = r.octets()?.to_vec();
         c.fichiers.push(Fichier { nom, donnees });
     }
@@ -300,90 +382,86 @@ impl Coffre {
     }
 
     pub fn hello_actif(&self) -> bool {
-        !self.hello.is_empty()
+        id_hello(&self.hello).is_some()
+    }
+
+    /// Enveloppe Windows Hello à retirer : l'ancienne (DPAPI), ou toute enveloppe quand Hello
+    /// n'est pas utilisable sur ce PC.
+    pub fn hello_a_retirer(&self, hello_dispo: bool) -> bool {
+        hello_ancien(&self.hello) || (!hello_dispo && !self.hello.is_empty())
     }
 
 
 }
 
-/// Clé maître protégée par DPAPI (portée : l'utilisateur Windows courant, sur ce PC).
-pub mod dpapi {
-    use windows_sys::Win32::Foundation::LocalFree;
-    use windows_sys::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData};
+/// Windows Hello par `KeyCredentialManager` : une clé RSA par coffre, dans le TPM (ou protégée
+/// par Windows sans TPM), utilisable seulement après un geste (empreinte, visage, PIN).
+pub mod hello {
+    use super::{ID, defi_hello};
+    use windows::Security::Credentials::{KeyCredentialCreationOption, KeyCredentialManager, KeyCredentialStatus};
+    use windows::Security::Cryptography::CryptographicBuffer;
+    use windows::core::{Array, HSTRING};
     use zeroize::Zeroizing;
 
-    fn entropie(sel: &[u8]) -> Vec<u8> {
-        [b"Explorateur coffre v1".as_slice(), sel].concat()
+    fn nom(id: &[u8; ID]) -> HSTRING {
+        HSTRING::from(format!("Explorateur-coffre-{}", id.iter().map(|b| format!("{b:02x}")).collect::<String>()))
     }
 
-    fn blob(b: &[u8]) -> CRYPT_INTEGER_BLOB {
-        CRYPT_INTEGER_BLOB { cbData: b.len() as u32, pbData: b.as_ptr() as *mut u8 }
-    }
-
-    pub fn proteger(cle: &[u8], sel: &[u8]) -> Result<Vec<u8>, String> {
-        let e = entropie(sel);
-        let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
-        // SAFETY : blobs valides le temps de l'appel ; la sortie est libérée par LocalFree.
-        let ok = unsafe { CryptProtectData(&blob(cle), std::ptr::null(), &blob(&e), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out) };
-        if ok == 0 {
-            return Err(std::io::Error::last_os_error().to_string());
-        }
-        let v = unsafe { std::slice::from_raw_parts(out.pbData, out.cbData as usize) }.to_vec();
-        unsafe { LocalFree(out.pbData as _) };
-        Ok(v)
-    }
-
-    pub fn ouvrir(protege: &[u8], sel: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
-        let e = entropie(sel);
-        let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
-        // SAFETY : idem ; la clé en clair est effacée avant LocalFree.
-        let ok = unsafe { CryptUnprotectData(&blob(protege), std::ptr::null_mut(), &blob(&e), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out) };
-        if ok == 0 {
-            return None;
-        }
-        let s = unsafe { std::slice::from_raw_parts_mut(out.pbData, out.cbData as usize) };
-        let v = Zeroizing::new(s.to_vec());
-        zeroize::Zeroize::zeroize(s);
-        unsafe { LocalFree(out.pbData as _) };
-        Some(v)
-    }
-}
-
-/// Windows Hello (empreinte, visage ou PIN) : vérification de présence, fenêtre de Windows.
-pub mod hello {
-    use windows::Security::Credentials::UI::{UserConsentVerificationResult, UserConsentVerifier, UserConsentVerifierAvailability};
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::System::WinRT::IUserConsentVerifierInterop;
-    use windows::core::{HSTRING, factory};
-    use windows_future::IAsyncOperation;
-
-    /// Windows Hello est-il configuré sur ce PC ? (bloquant : appeler hors du fil de l'interface)
+    /// Windows Hello (`KeyCredentialManager`) est-il utilisable ici ? (bloquant : hors interface)
     pub fn disponible() -> bool {
-        UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.join()).is_ok_and(|a| a == UserConsentVerifierAvailability::Available)
+        KeyCredentialManager::IsSupportedAsync().and_then(|op| op.join()).unwrap_or(false)
     }
 
-    /// Demande la vérification Windows Hello, rattachée à la fenêtre `hwnd` (bloquant).
-    pub fn verifier(hwnd: isize, message: &str) -> Result<bool, String> {
-        let interop: IUserConsentVerifierInterop = factory::<UserConsentVerifier, IUserConsentVerifierInterop>().map_err(|e| e.message())?;
-        let op: IAsyncOperation<UserConsentVerificationResult> =
-            unsafe { interop.RequestVerificationForWindowAsync(HWND(hwnd as *mut _), &HSTRING::from(message)) }.map_err(|e| e.message())?;
-        Ok(op.join().map_err(|e| e.message())? == UserConsentVerificationResult::Verified)
+    fn statut(s: KeyCredentialStatus) -> Result<bool, String> {
+        match s {
+            KeyCredentialStatus::Success => Ok(true),
+            KeyCredentialStatus::UserCanceled => Ok(false),
+            KeyCredentialStatus::NotFound => Err(socle::tr!("Clé Windows Hello introuvable sur ce PC : utilise le mot de passe").to_string()),
+            KeyCredentialStatus::SecurityDeviceLocked => Err(socle::tr!("Windows Hello est bloqué (trop d’essais) : utilise le mot de passe").to_string()),
+            _ => Err(socle::tr!("Windows Hello indisponible : utilise le mot de passe").to_string()),
+        }
+    }
+
+    /// Signature du défi par la clé Windows Hello du coffre (geste demandé par Windows).
+    /// `creer` : crée (ou remplace) la clé d'abord. `Ok(None)` : annulé par l'utilisateur.
+    pub fn signer(id: &[u8; ID], creer: bool) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+        let e = |e: windows::core::Error| e.message();
+        let r = if creer {
+            KeyCredentialManager::RequestCreateAsync(&nom(id), KeyCredentialCreationOption::ReplaceExisting)
+        } else {
+            KeyCredentialManager::OpenAsync(&nom(id))
+        }
+        .and_then(|op| op.join())
+        .map_err(e)?;
+        if !statut(r.Status().map_err(e)?)? {
+            return Ok(None);
+        }
+        let cred = r.Credential().map_err(e)?;
+        let defi = CryptographicBuffer::CreateFromByteArray(&defi_hello(id)).map_err(e)?;
+        let s = cred.RequestSignAsync(&defi).and_then(|op| op.join()).map_err(e)?;
+        if !statut(s.Status().map_err(e)?)? {
+            return Ok(None);
+        }
+        let mut a = Array::<u8>::new();
+        CryptographicBuffer::CopyToByteArray(&s.Result().map_err(e)?, &mut a).map_err(e)?;
+        Ok(Some(Zeroizing::new(a.to_vec())))
+    }
+
+    /// Supprime la clé Windows Hello d'un coffre (au mieux).
+    pub fn supprimer(id: &[u8; ID]) {
+        let _ = KeyCredentialManager::DeleteAsync(&nom(id)).and_then(|op| op.join());
     }
 }
 
-/// Ouvre par Windows Hello : vérification, puis clé maître rendue par DPAPI. `Ok(None)` : refusé.
-pub fn ouvrir_hello(chemin: &Path, hwnd: isize, message: &str) -> Result<Option<Coffre>, String> {
+/// Ouvre par Windows Hello : signature du défi (geste), puis clé maître. `Ok(None)` : annulé.
+pub fn ouvrir_hello(chemin: &Path) -> Result<Option<Coffre>, String> {
     let e = lire_entete(chemin)?;
-    if e.hello.is_empty() {
+    let Some(id) = id_hello(&e.hello) else {
         return Err(tr!("Windows Hello n’est pas activé pour ce coffre").to_string());
-    }
-    if !hello::verifier(hwnd, message)? {
-        return Ok(None);
-    }
-    let cle = dpapi::ouvrir(&e.hello, &e.sel).filter(|k| k.len() == CLE).ok_or_else(|| tr!("Windows Hello : clé illisible (autre PC ou autre compte ?) — utilise le mot de passe").to_string())?;
-    let mut k = Zeroizing::new([0u8; CLE]);
-    k.copy_from_slice(&cle);
-    e.ouvrir(chemin, k).map(Some).ok_or_else(|| tr!("Ce fichier n’est pas un coffre, ou il est abîmé").to_string())
+    };
+    let Some(sig) = hello::signer(&id, false)? else { return Ok(None) };
+    let cle = ouvrir_enveloppe_hello(&e.hello, e.kdf, &e.sel, &sig).ok_or_else(|| tr!("Windows Hello : la clé ne correspond pas à ce coffre — utilise le mot de passe").to_string())?;
+    e.ouvrir(chemin, cle).map(Some).ok_or_else(|| tr!("Ce fichier n’est pas un coffre, ou il est abîmé").to_string())
 }
 
 // ---------- Coffre ouvert : un seul, partagé avec la fermeture d'urgence ----------
@@ -498,6 +576,10 @@ pub fn changer_mdp_ouvert(nouveau: &str) -> Result<(), String> {
         (o.coffre.sel, o.coffre.enveloppe_mdp, o.coffre.hello) = ancien;
         return Err(e);
     }
+    drop(g);
+    if let Some(id) = id_hello(&ancien.2) {
+        hello::supprimer(&id);
+    }
     Ok(())
 }
 
@@ -539,17 +621,45 @@ pub fn enregistrer_plus_tard() {
     });
 }
 
-/// Active ou désactive Windows Hello pour le coffre ouvert (après la vérification Hello).
-pub fn hello_ouvert(activer: bool) -> Result<(), String> {
+/// Active Windows Hello pour le coffre ouvert : crée la clé Hello, signe le défi (gestes demandés
+/// par Windows, **hors** du verrou), puis enveloppe la clé maître. `Ok(false)` : annulé.
+pub fn activer_hello_ouvert() -> Result<bool, String> {
+    let (cle, kdf, sel) = {
+        let g = ouvert();
+        let o = g.as_ref().ok_or_else(|| tr!("Coffre fermé").to_string())?;
+        (o.coffre.cle.clone(), o.coffre.kdf, o.coffre.sel)
+    };
+    let id = alea::<ID>()?;
+    let Some(sig) = hello::signer(&id, true)? else { return Ok(false) };
+    let env = envelopper_hello(&cle, kdf, &sel, &id, &sig)?;
+    let mut g = ouvert();
+    let o = g.as_mut().filter(|o| *o.coffre.cle == *cle && o.coffre.sel == sel).ok_or_else(|| tr!("Coffre fermé").to_string())?;
+    let ancien = std::mem::replace(&mut o.coffre.hello, env);
+    if let Err(e) = ecrire_maintenant(o) {
+        o.coffre.hello = ancien;
+        drop(g);
+        hello::supprimer(&id);
+        return Err(e);
+    }
+    drop(g);
+    if let Some(vieux) = id_hello(&ancien) {
+        hello::supprimer(&vieux);
+    }
+    Ok(true)
+}
+
+/// Retire Windows Hello du coffre ouvert (et sa clé Hello) : seul le mot de passe ouvre.
+pub fn desactiver_hello_ouvert() -> Result<(), String> {
     let mut g = ouvert();
     let o = g.as_mut().ok_or_else(|| tr!("Coffre fermé").to_string())?;
     let ancien = std::mem::take(&mut o.coffre.hello);
-    if activer {
-        o.coffre.hello = dpapi::proteger(o.coffre.cle.as_ref(), &o.coffre.sel)?;
-    }
     if let Err(e) = ecrire_maintenant(o) {
         o.coffre.hello = ancien;
         return Err(e);
+    }
+    drop(g);
+    if let Some(id) = id_hello(&ancien) {
+        hello::supprimer(&id);
     }
     Ok(())
 }
@@ -674,9 +784,9 @@ mod tests {
         }
         Ok(())
     }
-    /// Active Windows Hello : la clé maître est protégée par DPAPI (compte Windows).
-    pub fn activer_hello(&mut self) -> Result<(), String> {
-        self.hello = dpapi::proteger(self.cle.as_ref(), &self.sel)?;
+    /// Windows Hello avec une **signature factice** (le vrai geste ouvrirait une fenêtre).
+    pub fn activer_hello(&mut self, signature: &[u8]) -> Result<(), String> {
+        self.hello = envelopper_hello(&self.cle, self.kdf, &self.sel, &[7u8; ID], signature)?;
         self.enregistrer()
     }
     pub fn kdf(&self) -> Kdf {
@@ -749,32 +859,76 @@ mod tests {
     }
 
     #[test]
-    fn coffre_changer_mdp_export_et_dpapi() {
+    fn coffre_changer_mdp_export_et_hello() {
         let d = dossier("mdp");
         let p = d.join("a.coffre");
         let mut c = Coffre::creer_avec(&p, "ancien", RAPIDE).unwrap();
         c.contenu = factice();
-        c.activer_hello().unwrap();
-        assert!(c.hello_actif());
-        // DPAPI seule (la vérification Windows Hello ouvrirait une fenêtre : pas en test)
+        let sig = vec![0xA5u8; 256]; // une signature RSA 2048 fait 256 octets
+        c.activer_hello(&sig).unwrap();
+        assert!(c.hello_actif() && !c.hello_a_retirer(true));
+        // la bonne signature ouvre ; une autre, non (la clé est dans le calcul, pas dans l'appli)
         let e = lire_entete(&p).unwrap();
-        let k = dpapi::ouvrir(&e.hello, &e.sel).unwrap();
-        let mut cle = Zeroizing::new([0u8; CLE]);
-        cle.copy_from_slice(&k);
+        let cle = ouvrir_enveloppe_hello(&e.hello, e.kdf, &e.sel, &sig).unwrap();
         assert!(e.ouvrir(&p, cle).is_some());
-        assert!(dpapi::ouvrir(&lire_entete(&p).unwrap().hello, b"autre sel").is_none());
+        let e = lire_entete(&p).unwrap();
+        assert!(ouvrir_enveloppe_hello(&e.hello, e.kdf, &e.sel, &[0xA4u8; 256]).is_none());
+        // l'enveloppe est liée au sel du coffre
+        assert!(ouvrir_enveloppe_hello(&e.hello, e.kdf, &[0u8; SEL], &sig).is_none());
+        // Hello inutilisable sur ce PC, ou ancienne enveloppe DPAPI : à retirer
+        assert!(c.hello_a_retirer(false));
+        c.hello = vec![1, 0, 0, 0, 0xD0, 0x8C, 0x9D, 0xDF]; // début d'un blob DPAPI
+        assert!(!c.hello_actif() && c.hello_a_retirer(true) && hello_ancien(&c.hello));
+        c.activer_hello(&sig).unwrap();
 
         c.changer_mdp("nouveau").unwrap();
         assert!(!c.hello_actif(), "l'enveloppe Hello doit être refaite après un changement");
         assert!(Coffre::ouvrir_mdp(&p, "ancien").unwrap().is_none());
         assert!(Coffre::ouvrir_mdp(&p, "nouveau").unwrap().is_some());
 
-        c.activer_hello().unwrap();
+        c.activer_hello(&sig).unwrap();
         let x = d.join("export.coffre");
         c.exporter(&x).unwrap();
         assert!(lire_entete(&x).unwrap().hello.is_empty(), "l'export ne garde pas Windows Hello");
         assert_eq!(Coffre::ouvrir_mdp(&x, "nouveau").unwrap().unwrap().contenu.notes.len(), 1);
         assert!(Coffre::creer_avec(&p, "x", RAPIDE).is_err(), "jamais d'écrasement");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn coffre_noms_pieges() {
+        for (piege, attendu) in [
+            (r"..\..\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\maj.bat", "maj.bat"),
+            (r"C:\Windows\System32\x.dll", "x.dll"),
+            ("../../etc/passwd", "passwd"),
+            ("facture.pdf\n\n\n..\\x.bat", "x.bat"),
+            ("C:x.exe", "Cx.exe"),
+            ("rapport.txt:flux", "rapport.txtflux"),
+            ("note.txt. . ", "note.txt"),
+            ("..", "fichier"),
+            (".", "fichier"),
+            ("", "fichier"),
+            ("dossier\\", "fichier"),
+            ("CON", "fichier"),
+            ("nul.txt", "fichier"),
+            ("COM1.log", "fichier"),
+            ("lpt9", "fichier"),
+            ("COM10.txt", "COM10.txt"),
+            ("console.txt", "console.txt"),
+            ("photo de vacances.jpg", "photo de vacances.jpg"),
+        ] {
+            let n = nom_sur(piege);
+            assert_eq!(n, attendu, "{piege:?}");
+            assert_eq!(Path::new(&n).file_name().map(|f| f.to_string_lossy().into_owned()), Some(n.clone()), "{piege:?} → {n:?} n'est pas un simple nom");
+        }
+        // un coffre reçu avec un nom piégé : nettoyé dès la lecture
+        let d = dossier("pieges");
+        let p = d.join("a.coffre");
+        let mut c = Coffre::creer_avec(&p, "pw", RAPIDE).unwrap();
+        c.contenu.fichiers.push(Fichier { nom: r"..\..\Startup\maj.bat".into(), donnees: b"echo".to_vec() });
+        c.enregistrer().unwrap();
+        let o = Coffre::ouvrir_mdp(&p, "pw").unwrap().unwrap();
+        assert_eq!(o.contenu.fichiers[0].nom, "maj.bat");
         let _ = std::fs::remove_dir_all(&d);
     }
 

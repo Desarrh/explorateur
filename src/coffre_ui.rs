@@ -23,7 +23,7 @@ enum Resultat {
     Ouvert(Coffre),
     Refus(String),
     HelloDispo(bool),
-    HelloActive(Result<(), String>),
+    HelloActive(Result<bool, String>),
     MdpChange(Result<(), String>),
     /// Fichiers lus sur un fil (ou l'erreur de lecture de chacun).
     Fichiers(Vec<Result<coffre::Fichier, String>>),
@@ -161,14 +161,26 @@ impl App {
         self.coffre.travail = None;
         match r {
             Resultat::Ouvert(c) => {
+                // Ancienne protection (DPAPI seule) ou Hello inutilisable ici : on la retire, puis
+                // Hello est réactivé avec une vraie clé Windows Hello s'il est disponible.
+                let retirer = c.hello_a_retirer(self.coffre.hello_dispo == Some(true));
+                let reactiver = retirer && coffre::hello_ancien_de(&c) && self.coffre.hello_dispo == Some(true);
                 coffre::installer(c);
+                if retirer {
+                    match coffre::desactiver_hello_ouvert() {
+                        Ok(()) if reactiver => self.coffre_activer_hello(),
+                        Ok(()) => self.toast(tr!("Windows Hello n’est pas disponible sur ce PC : il est désactivé pour ce coffre, le mot de passe l’ouvre."), false),
+                        Err(e) => self.coffre.erreur = Some(e),
+                    }
+                }
                 self.coffre.effacer_saisies();
                 self.coffre.note = 0;
                 self.coffre.fichier = None;
             }
             Resultat::Refus(e) => self.coffre.erreur = Some(e),
             Resultat::HelloDispo(d) => self.coffre.hello_dispo = Some(d),
-            Resultat::HelloActive(Ok(())) => self.toast(tr!("Windows Hello activé pour ce coffre"), false),
+            Resultat::HelloActive(Ok(true)) => self.toast(tr!("Windows Hello activé pour ce coffre"), false),
+            Resultat::HelloActive(Ok(false)) => self.coffre.erreur = Some(tr!("Windows Hello : vérification annulée").into()),
             Resultat::HelloActive(Err(e)) | Resultat::MdpChange(Err(e)) => self.coffre.erreur = Some(e),
             Resultat::Fichiers(lus) => {
                 let mut ajoute = false;
@@ -190,6 +202,11 @@ impl App {
             }
             Resultat::MdpChange(Ok(())) => self.toast(tr!("Mot de passe changé. Réactive Windows Hello si tu l’utilisais."), false),
         }
+    }
+
+    /// Crée la clé Windows Hello du coffre et l'enveloppe (gestes demandés par Windows, sur un fil).
+    fn coffre_activer_hello(&mut self) {
+        self.coffre_lancer(|| Resultat::HelloActive(coffre::activer_hello_ouvert()));
     }
 
     fn coffre_lancer(&mut self, f: impl FnOnce() -> Resultat + Send + 'static) {
@@ -286,18 +303,25 @@ impl App {
     }
 
     fn coffre_deverrouiller(&mut self, ui: &mut Ui) {
-        let hello = coffre::lire_entete(&self.coffre.chemin).map(|e| !e.hello.is_empty()).unwrap_or(false);
+        let env = coffre::lire_entete(&self.coffre.chemin).map(|e| e.hello).unwrap_or_default();
+        let hello = coffre::id_hello(&env).is_some();
         let busy = self.coffre.travail.is_some();
         ui.label(RichText::new(tr!("Coffre verrouillé")).strong());
         ui.label(RichText::new(self.coffre.chemin.display().to_string()).color(self.pal.muted).size(12.0));
         ui.add_space(6.0);
+        // Hello prévu mais inutilisable ici, ou ancienne protection : le dire clairement.
+        if coffre::hello_ancien(&env) {
+            ui.label(RichText::new(tr!("Windows Hello a changé : ouvre une fois avec le mot de passe, il sera réactivé.")).color(self.pal.muted));
+        } else if hello && self.coffre.hello_dispo == Some(false) {
+            ui.label(RichText::new(tr!("Windows Hello n’est pas disponible sur ce PC : utilise le mot de passe.")).color(self.pal.muted));
+        }
         let lancer_hello = hello && self.coffre.hello_dispo == Some(true) && !busy;
         // Windows Hello est proposé tout de suite, une fois ; ensuite par le bouton.
         let auto = lancer_hello && !self.coffre.hello_propose;
         if (lancer_hello && ui.button(tr!("Ouvrir avec Windows Hello")).clicked()) || auto {
             self.coffre.hello_propose = true;
-            let (chemin, hwnd, msg) = (self.coffre.chemin.clone(), self.hwnd, tr!("Ouvrir le coffre de l’Explorateur").to_string());
-            self.coffre_lancer(move || match coffre::ouvrir_hello(&chemin, hwnd, &msg) {
+            let chemin = self.coffre.chemin.clone();
+            self.coffre_lancer(move || match coffre::ouvrir_hello(&chemin) {
                 Ok(Some(c)) => Resultat::Ouvert(c),
                 Ok(None) => Resultat::Refus(tr!("Windows Hello : vérification annulée").into()),
                 Err(e) => Resultat::Refus(e),
@@ -452,8 +476,10 @@ impl App {
             });
             if let Some(i) = exporter_fichier {
                 let fi = &c.fichiers[i];
-                let dest = crate::coffre_ui::libre(&dossier.join(&fi.nom));
-                match std::fs::write(&dest, &fi.donnees) {
+                let dest = crate::coffre_ui::libre(&dossier.join(coffre::nom_sur(&fi.nom)));
+                // (jamais hors du dossier ouvert, quel que soit le nom enregistré dans le coffre)
+                let r = if dest.parent() == Some(dossier.as_path()) { std::fs::write(&dest, &fi.donnees) } else { Err(std::io::ErrorKind::InvalidInput.into()) };
+                match r {
                     Ok(()) => self.coffre.erreur = None,
                     Err(e) => self.coffre.erreur = Some(tr!("{chemin} : {e}", chemin = dest.display(), e = e)),
                 }
@@ -472,7 +498,7 @@ impl App {
                         .map(|f| match std::fs::metadata(f) {
                             Ok(m) if m.len() as usize > coffre::MAX_CONTENU => Err(tr!("Coffre trop gros (256 Mo au plus)").to_string()),
                             _ => std::fs::read(f)
-                                .map(|d| coffre::Fichier { nom: f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), donnees: d })
+                                .map(|d| coffre::Fichier { nom: coffre::nom_sur(&f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()), donnees: d })
                                 .map_err(|e| tr!("{chemin} : {e}", chemin = f.display(), e = e)),
                         })
                         .collect(),
@@ -514,23 +540,16 @@ impl App {
         if actif {
             ui.label(tr!("Windows Hello : activé sur ce PC"));
             if ui.button(tr!("Désactiver Windows Hello")).clicked() {
-                if let Err(e) = coffre::hello_ouvert(false) {
+                if let Err(e) = coffre::desactiver_hello_ouvert() {
                     self.coffre.erreur = Some(e);
                 }
             }
         } else if self.coffre.hello_dispo == Some(true) {
             if ui.add_enabled(!busy, egui::Button::new(tr!("Activer Windows Hello"))).on_hover_text(tr!("Empreinte, visage ou code PIN à la place du mot de passe, sur ce PC")).clicked() {
-                let (hwnd, msg) = (self.hwnd, tr!("Activer Windows Hello pour le coffre").to_string());
-                self.coffre_lancer(move || {
-                    Resultat::HelloActive(match coffre::hello::verifier(hwnd, &msg) {
-                        Ok(true) => coffre::hello_ouvert(true),
-                        Ok(false) => Err(tr!("Windows Hello : vérification annulée").into()),
-                        Err(e) => Err(e),
-                    })
-                });
+                self.coffre_activer_hello();
             }
         } else {
-            ui.label(RichText::new(tr!("Windows Hello n’est pas configuré sur ce PC (Paramètres > Comptes > Options de connexion)")).color(p.muted));
+            ui.label(RichText::new(tr!("Windows Hello n’est pas configuré sur ce PC (Paramètres > Comptes > Options de connexion) : seul le mot de passe ouvre le coffre.")).color(p.muted));
         }
         ui.separator();
         ui.label(RichText::new(tr!("Changer le mot de passe")).strong());

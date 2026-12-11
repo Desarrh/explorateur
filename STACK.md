@@ -1,7 +1,7 @@
 # Explorateur — stack technique (document de référence)
 
 Doc de référence du projet. La présentation publique (en anglais, avec les performances) est dans [README.md](README.md).
-Tout ce qui suit est relevé dans le code de `main` (version 0.4.1). Rapports de relecture (EGM) dans `egm/`,
+Tout ce qui suit est relevé dans le code de `main` (version 0.5.0). Rapports de relecture (EGM) dans `egm/`,
 hors dépôt.
 
 ## 1. But et direction
@@ -124,6 +124,37 @@ Repaint demandé par les threads via `ctx.request_repaint()` → `EventLoopProxy
 - Tests : `tests::anglais_complet` (`i18n::check` + `i18n::missing` : tout `tr!("…")` du code a son anglais) ;
   captures sans fenêtre en anglais avec `CAPTURE_LANG=en`. Un texte passé par une constante (`app::NOM_INTERDIT`,
   `app::LECTEUR_ABSENT`) est ajouté à la main à la table.
+
+### Coffre (v0.5.0)
+
+Notes texte privées et quelques fichiers dans **un seul fichier chiffré** (`Documents\Coffre.coffre` par défaut,
+tout `*.coffre` s'ouvre aussi par double-clic). Accès : entrée « Coffre » sous l'accès rapide, Ctrl+K, raccourci
+réglable (Ctrl+Maj+L par défaut). Code : `src/coffre.rs` (format, cryptographie, état ouvert, fermeture
+automatique, presse-papiers) et `src/coffre_ui.rs` (fenêtre).
+- **Cryptographie** (RustCrypto, rien de maison) : clé maître aléatoire de 256 bits ; contenu chiffré en
+  XChaCha20-Poly1305, nonce aléatoire neuf à chaque écriture, tout l'en-tête en données associées. Clé maître
+  enveloppée par le mot de passe (Argon2id 128 Mo, 3 passes, 4 voies ; 12 caractères au moins ; paramètres lus
+  bornés à 1 Go) et, si activé, par **Windows Hello** : une clé `KeyCredentialManager` par coffre (TPM ou
+  protégée par Windows) signe un défi fixe ; la clé d'enveloppe est le SHA-256 de la signature (RSA PKCS#1 v1.5,
+  déterministe). Sans geste Hello, pas de signature, donc pas de clé. L'ancienne enveloppe DPAPI seule n'est plus
+  lue : un tel coffre s'ouvre une fois par le mot de passe, puis Hello est refait. Sans Hello sur le PC,
+  l'enveloppe est retirée et seul le mot de passe sert. Changer de mot de passe retire Hello (à réactiver).
+- **Jamais en clair sur le disque** : contenu déchiffré en mémoire seulement (`zeroize` à la fermeture), écriture
+  atomique de chiffré ; `.coffre` exclu de l'index, des « Récents », des miniatures, de l'aperçu (volet et plein
+  écran). Les fichiers ajoutés sont copiés (l'original reste) ; « Enregistrer une copie » écrit en clair là où
+  l'utilisateur le demande, sous un nom nettoyé (`coffre::nom_sur`, contrôle du dossier parent).
+- **Fermeture** : un fil referme après N minutes sans activité (5 par défaut, réglable, même fenêtre réduite),
+  plus `WM_WTSSESSION_CHANGE` (verrouillage) et `WM_POWERBROADCAST` (veille) sur la fenêtre principale.
+- **Copier** une ligne / « Copier la valeur » d'une ligne « libellé : valeur » : formats
+  `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`,
+  `CanUploadToCloudClipboard = 0`, effacé après 30 s s'il n'a pas changé.
+- **Écritures** : en arrière-plan après 0,8 s sans frappe ; un numéro de version empêche une écriture plus
+  ancienne d'écraser une plus récente (changement de mot de passe compris, test `coffre_ordre_des_ecritures`).
+- **Limites** : une fois ouvert, le contenu est en mémoire du processus (un programme qui tourne sous le même
+  compte pourrait le lire) ; egui peut garder des copies de texte (annulation des champs, mise en page) jusqu'à
+  leur réutilisation ; la fenêtre Windows Hello n'est pas rattachée à celle de l'Explorateur (pas d'interop pour
+  `KeyCredentialManager`) ; activer Hello demande deux gestes (création de la clé, puis signature) ; la vraie
+  fenêtre Hello n'est pas testée automatiquement (règle n° 0) : les tests utilisent des signatures factices.
 
 ## 4. Direction artistique
 

@@ -154,6 +154,15 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
   data, use folder sync. Details: [docs/PARTAGE-FAISABILITE.md](docs/PARTAGE-FAISABILITE.md) (French).
 - Android phones join the folder sync by scanning a QR code with Syncthing-Fork (*Devices and access…* window).
 
+**Vault** (sidebar → *Vault*, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>)
+- Private notes (passwords, personal info) and a few files in one encrypted file (`Documents\Coffre.coffre`), easy
+  to back up. XChaCha20-Poly1305 with a random master key, wrapped by your password (Argon2id) and, if you turn it
+  on, by a Windows Hello key (fingerprint, face or PIN; the key never leaves Windows/TPM).
+- Nothing is ever written unencrypted to disk; the vault file is kept out of search, *Recent*, thumbnails and preview.
+- Locks itself after 5 minutes of inactivity (adjustable), when the PC locks, and on sleep.
+- *Copy* a line or just its value: kept out of clipboard history and cleared after 30 s.
+- Change password, export an encrypted copy (password only).
+
 **Windows integration**
 - Can become the default file explorer (`⋯` menu): <kbd>Win</kbd>+<kbd>E</kbd> and folders opened from the desktop
   or other apps open here, as a new tab of the running window. Only per-user registry keys, fully reversible.
