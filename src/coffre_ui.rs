@@ -221,12 +221,12 @@ impl App {
     /// Entrée « Coffre » de la barre latérale.
     pub fn coffre_entree(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
         let p = self.pal;
-        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
         let bg = if self.coffre.visible { p.soft } else if r.hovered() { p.hover_bg } else { Color32::TRANSPARENT };
-        ui.painter().rect_filled(rect, CornerRadius::same(7), bg);
+        ui.painter().rect_filled(rect, CornerRadius::same(9), bg);
         let ouvert = coffre::est_ouvert();
-        crate::ui::paint_icon(ui, pos2(rect.left() + 18.0, rect.center().y), 16.0, Icon::Shield, if ouvert { p.live } else { p.accent });
-        socle::ui::paint_text_left(ui, rect, rect.left() + 34.0, tr!("Coffre"), FontId::proportional(13.5), p.text, rect.width() - 40.0);
+        crate::ui::paint_icon(ui, pos2(rect.left() + 22.0, rect.center().y), 17.0, Icon::Shield, if ouvert { p.live } else { p.accent });
+        socle::ui::paint_text_left(ui, rect, rect.left() + 40.0, tr!("Coffre"), FontId::proportional(13.5), p.text, rect.width() - 46.0);
         let tip = if self.s.coffre_raccourci.is_empty() {
             tr!("Notes et fichiers privés, chiffrés").to_string()
         } else {

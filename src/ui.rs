@@ -45,7 +45,7 @@ impl App {
                 if self.s.preview && !self.s.dev {
                     egui::Panel::right("preview")
                         .resizable(true)
-                        .default_size(300.0)
+                        .default_size(300.0 + ECART)
                         .min_size(220.0)
                         .show_separator_line(false)
                         .frame(Frame::NONE.inner_margin(Margin { left: ECART as i8, ..Margin::ZERO }))
@@ -93,6 +93,20 @@ impl App {
         ui.painter().rect(r, CornerRadius::same(rayon as u8), c.fill, c.stroke, StrokeKind::Inside);
     }
 
+    /// Part de l'opacité choisie par l'utilisateur (1 = verre normal, 0 = opacité 0 %) : les
+    /// aplats que l'appli peint elle-même sur le verre la suivent, pour laisser voir le fond.
+    pub fn opacite(&self) -> f32 {
+        if !self.hab.avec_image() {
+            return 1.0;
+        }
+        (self.pal.surface.a() as f32 / 255.0 / 0.55).min(1.0)
+    }
+
+    /// Aplat clair peint sur le verre (onglet actif, carte choisie, boutons), à l'opacité choisie.
+    pub fn voile(&self, clair: f32, sombre: f32) -> Color32 {
+        Color32::WHITE.gamma_multiply(if self.hab.sombre() { sombre } else { clair } * self.opacite())
+    }
+
     /// Fenêtre « Apparence » (fond, flou, accent, animations) : l'onglet commun du socle. Tant
     /// qu'elle est ouverte, une image déposée sur la fenêtre devient le fond (ailleurs, déposer copie).
     fn draw_apparence(&mut self, ui: &mut Ui) {
@@ -121,8 +135,10 @@ impl App {
             None => (t.title(), t.view.len()),
         };
         let files: u64 = if t.search.is_none() { t.entries.iter().filter(|e| !e.is_dir).map(|e| e.size).sum() } else { 0 };
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::hover());
-        let font = FontId::new(21.0, socle::theme::bold());
+        // titre centré à 26 du haut, cartes à 54 (maquette A)
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 49.0), Sense::hover());
+        let rect = Rect::from_min_size(rect.min, vec2(rect.width(), 52.0));
+        let font = FontId::new(18.0, socle::theme::bold());
         let tw = ui.painter().layout_no_wrap(title.clone(), font.clone(), p.text).size().x;
         let w = tw.min(rect.width() * 0.6);
         let x = rect.left() + 20.0;
@@ -132,7 +148,7 @@ impl App {
             meta += " · ";
             meta += &fsx::human_size(files);
         }
-        paint_text_left(ui, rect, x + w + 16.0, &meta, FontId::proportional(13.0), p.muted, rect.width() - w - 40.0);
+        paint_text_left(ui, rect.translate(vec2(0.0, 1.0)), x + w + 18.0, &meta, FontId::proportional(12.5), p.muted, rect.width() - w - 40.0);
     }
 
     /// Double volet : deux dossiers côte à côte. Le volet actif a un liseré bleu ;
@@ -194,39 +210,40 @@ impl App {
                 egui::ScrollArea::horizontal().id_salt("tabs_scroll").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    let font = FontId::proportional(13.5);
-                    let font_on = FontId::new(13.5, socle::theme::bold());
+                    // maquette A : onglet actif en verre, les autres posés sur le fond
+                    let font = FontId::proportional(13.0);
+                    let font_on = FontId::new(13.0, socle::theme::bold());
                     let can_close = self.tabs.len() > 1;
-                    let voile = if self.hab.sombre() { Color32::WHITE.gamma_multiply(0.10) } else { Color32::WHITE.gamma_multiply(0.45) };
+                    let voile = self.voile(0.45, 0.10);
                     for (i, t) in self.tabs.iter().enumerate() {
                         let active = i == self.active;
                         let title = t.title();
-                        let text_w = ui.painter().layout_no_wrap(title.clone(), if active { font_on.clone() } else { font.clone() }, p.text).size().x + if t.has_live() { 10.0 } else { 0.0 };
-                        let w = (text_w + 84.0).clamp(130.0, 260.0);
+                        let text_w = ui.painter().layout_no_wrap(title.clone(), font.clone(), p.text).size().x + if t.has_live() { 14.0 } else { 0.0 };
+                        let w = (text_w + 68.0).clamp(100.0, 260.0);
                         let (rect, r) = ui.allocate_exact_size(vec2(w, 36.0), Sense::click());
                         let hovered = r.hovered();
-                        // pastilles flottantes en verre (le texte reste lisible sur n'importe quel
-                        // fond) ; l'onglet actif est plus clair, les autres s'éclaircissent au survol
-                        self.verre_r(ui, rect, 12.0);
-                        let fill = if active { voile } else if hovered { voile.gamma_multiply(0.5) } else { Color32::TRANSPARENT };
+                        if active {
+                            self.verre_r(ui, rect, 12.0);
+                        }
+                        let fill = if active { voile } else if hovered { p.hover_bg } else { Color32::TRANSPARENT };
                         ui.painter().rect_filled(rect, CornerRadius::same(12), fill);
                         let ic = if crate::recents::is_recents(&t.path) { Icon::Clock } else { Icon::Folder };
-                        paint_icon(ui, pos2(rect.left() + 20.0, rect.center().y), 16.0, ic, if active { p.accent } else { p.text });
-                        let mut text_max = rect.width() - 80.0;
+                        paint_icon(ui, pos2(rect.left() + 18.0, rect.center().y), 15.0, ic, if active { p.accent } else { p.text });
+                        let mut text_max = rect.width() - 58.0;
                         if t.has_live() {
-                            ui.painter().circle_filled(pos2(rect.right() - 44.0, rect.center().y), 4.0, p.live);
-                            text_max -= 10.0;
+                            ui.painter().circle_filled(pos2(rect.right() - 36.0, rect.center().y), 3.5, p.live);
+                            text_max -= 14.0;
                         }
-                        paint_text_left(ui, rect, rect.left() + 36.0, &title, if active { font_on.clone() } else { font.clone() }, p.text, text_max);
+                        paint_text_left(ui, rect, rect.left() + 32.0, &title, if active { font_on.clone() } else { font.clone() }, p.text, text_max);
                         // Bouton fermer : enregistré APRÈS l'onglet pour être au-dessus et recevoir le clic.
                         if can_close {
-                            let xr = Rect::from_center_size(pos2(rect.right() - 20.0, rect.center().y), vec2(26.0, 26.0));
+                            let xr = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(22.0, 22.0));
                             let xresp = ui.interact(xr, ui.id().with(("tab_close", t.id)), Sense::click());
                             if xresp.hovered() {
                                 ui.painter().rect_filled(xr, CornerRadius::same(6), p.soft);
                             }
                             let xc = if xresp.hovered() || active || hovered { p.text } else { p.muted };
-                            paint_icon(ui, xr.center(), 14.0, Icon::Close, xc);
+                            paint_icon(ui, xr.center(), 12.0, Icon::Close, xc);
                             if xresp.on_hover_text(tr!("Fermer (Ctrl+W)")).clicked() {
                                 self.actions.push(Action::CloseTab(i));
                             }
@@ -243,11 +260,10 @@ impl App {
                         }
                         r.on_hover_text(t.path.display().to_string());
                     }
-                    // « + » en pastille de verre aussi : lisible sur n'importe quel fond
-                    let (r, resp) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
-                    self.verre_r(ui, r, 12.0);
+                    // « + » posé sur le fond comme les onglets inactifs
+                    let (r, resp) = ui.allocate_exact_size(vec2(32.0, 36.0), Sense::click());
                     if resp.hovered() {
-                        ui.painter().rect_filled(r, CornerRadius::same(12), voile.gamma_multiply(0.5));
+                        ui.painter().rect_filled(r, CornerRadius::same(12), p.hover_bg);
                     }
                     paint_icon(ui, r.center(), 16.0, Icon::Plus, p.text);
                     if resp.on_hover_text(tr!("Nouvel onglet (Ctrl+T)")).clicked() {
@@ -262,10 +278,12 @@ impl App {
     fn draw_toolbar(&mut self, ui: &mut Ui) {
         let p = self.pal;
         egui::Panel::top("toolbar")
+            .exact_size(46.0 + ECART)
             .show_separator_line(false)
-            .frame(Frame::NONE.inner_margin(Margin::symmetric(12, 6)).outer_margin(Margin { bottom: ECART as i8, ..Margin::ZERO }))
+            .frame(Frame::NONE.inner_margin(Margin { left: 6, right: 8, top: 6, bottom: 6 }).outer_margin(Margin { bottom: ECART as i8, ..Margin::ZERO }))
             .show(ui, |ui| {
-                self.verre_r(ui, ui.max_rect().expand2(vec2(12.0, 6.0)), 14.0);
+                let r = ui.max_rect();
+                self.verre_r(ui, Rect::from_min_max(r.min - vec2(6.0, 6.0), r.max + vec2(8.0, 6.0)), 14.0);
                 ui.horizontal(|ui| {
                     let nav = |ui: &mut Ui, icon: Icon, tip: &str, enabled: bool| {
                         ui.add_enabled_ui(enabled, |ui| icons::button(ui, icon, 32.0, Look::tool(&p), tip).clicked()).inner
@@ -333,15 +351,15 @@ impl App {
                 }
             }
             ui.checkbox(&mut self.s.preview, tr!("Volet d’aperçu"));
-            if ui.button(tr!("Apparence : fond, flou, accent…")).clicked() {
+            if ui.button(tr!("Apparence")).clicked() {
                 self.apparence_ouverte = true;
                 ui.close();
             }
             ui.add_enabled_ui(self.viewer.is_some(), |ui| {
-                ui.checkbox(&mut self.s.use_viewer, tr!("Ouvrir les médias dans le lecteur universel"))
+                ui.checkbox(&mut self.s.use_viewer, tr!("Lecteur universel"))
                     .on_hover_text(tr!("Images, PDF, Word, audio, vidéo et code s’ouvrent dans le lecteur (double-clic, Entrée)"))
                     .on_disabled_hover_text(tr!("Lecteur introuvable : compile {chemin}", chemin = r"C:\Dev\lecteur-universel"));
-                ui.checkbox(&mut self.s.quick_viewer, tr!("Espace : aperçu rapide dans le lecteur"))
+                ui.checkbox(&mut self.s.quick_viewer, tr!("Espace : lecteur"))
                     .on_hover_text(tr!("Sinon, Espace ouvre l’aperçu plein écran intégré. Si le lecteur ne répond pas, l’aperçu intégré prend le relais."));
             });
             ui.horizontal(|ui| {
@@ -351,7 +369,7 @@ impl App {
                     .on_hover_text(tr!("Les icônes du système, par type de fichier (et par fichier pour les .exe, raccourcis et .ico). Chargées en arrière-plan."));
             });
             if ui
-                .checkbox(&mut self.s.global_index, tr!("Recherche dans tous les disques (Ctrl+P)"))
+                .checkbox(&mut self.s.global_index, tr!("Index de tous les disques (Ctrl+P)"))
                 .on_hover_text(tr!("Index de tous les noms de fichiers, reconstruit en arrière-plan (environ 40 octets par fichier en mémoire). Donne aussi l’onglet « Récents »."))
                 .changed()
             {
@@ -379,7 +397,7 @@ impl App {
             {
                 let mut def = self.is_default;
                 if ui
-                    .checkbox(&mut def, tr!("Explorateur par défaut (Win+E, dossiers)"))
+                    .checkbox(&mut def, tr!("Explorateur par défaut"))
                     .on_hover_text(tr!("Ouvre les dossiers et Win+E dans cette app. Décocher rend la main à l’Explorateur Windows."))
                     .changed()
                 {
@@ -427,7 +445,7 @@ impl App {
                 ui.label(socle::tr!(socle::i18n::txt::LANGUE));
                 socle::i18n::setting(ui, &mut self.s.langue);
             });
-            ui.checkbox(&mut self.s.auto_update, tr!("Chercher les mises à jour automatiquement"));
+            ui.checkbox(&mut self.s.auto_update, tr!("Mises à jour automatiques"));
             if ui
                 .button(tr!("Vérifier les mises à jour (v{v})", v = env!("CARGO_PKG_VERSION")))
                 .on_hover_text(tr!(socle::i18n::txt::VERSIONS, app = "Explorateur", v = env!("CARGO_PKG_VERSION"), s = socle::VERSION))
@@ -453,10 +471,24 @@ impl App {
             self.actions.push(Action::StartSearch);
         }
         // Autocomplétion (T4) : noms du dossier + recherches passées, Tab complète.
-        let hint = if recursive { tr!("Rechercher partout dessous…") } else { tr!("Filtrer (Ctrl+F)") };
+        let hint = if recursive { tr!("Partout dessous") } else { tr!("Filtrer") };
         let mut text = std::mem::take(&mut self.tabs[ai].filter);
         let before = text.clone();
-        let r = socle::ui::autocomplete_field(ui, &p, egui::Id::new("search"), &mut self.filter_field, &self.filter_ac, &mut text, hint, 220.0);
+        // champ en pilule claire sans liseré (maquette A) : 30 de haut, arrondi 15
+        let id = egui::Id::new("search");
+        let focused = ui.memory(|m| m.has_focus(id));
+        let pill = Rect::from_min_size(pos2(ui.cursor().left(), ui.max_rect().center().y - 15.0), vec2(220.0, 30.0));
+        let fond = if self.hab.avec_image() { self.voile(0.55, 0.08) } else { p.code };
+        ui.painter().rect_filled(pill, CornerRadius::same(15), fond);
+        if text.is_empty() && !focused {
+            let g = ui.painter().layout_no_wrap(socle::i18n::keys("Ctrl+F").replace('+', " "), FontId::proportional(11.0), p.muted);
+            let k = Rect::from_min_size(pos2(pill.right() - 12.0 - g.size().x - 10.0, pill.center().y - 9.0), vec2(g.size().x + 10.0, 18.0));
+            ui.painter().rect(k, CornerRadius::same(5), p.soft, Stroke::new(1.0, p.border), StrokeKind::Inside);
+            ui.painter().galley(pos2(k.left() + 5.0, k.center().y - g.size().y / 2.0), g, p.muted);
+        }
+        let mut sp = p;
+        (sp.code, sp.border) = (Color32::TRANSPARENT, Color32::TRANSPARENT); // (liseré d'accent gardé au focus)
+        let r = socle::ui::autocomplete_field(ui, &sp, id, &mut self.filter_field, &self.filter_ac, &mut text, hint, 220.0);
         let t = &mut self.tabs[ai];
         t.filter = text;
         if t.filter != before {
@@ -518,8 +550,7 @@ impl App {
                 ui.horizontal(|ui| {
                     let (ir, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                     icons::paint(ui.painter(), ir, Icon::Clock, p.accent);
-                    ui.label(RichText::new(tr!("Récents")).color(p.text));
-                    ui.label(RichText::new(tr!("· fichiers modifiés sur tous les disques, en direct")).color(p.muted));
+                    ui.label(RichText::new(tr!("Récents")).color(p.text)).on_hover_text(tr!("Fichiers modifiés récemment, tous disques"));
                 });
             });
             return;
@@ -619,8 +650,9 @@ impl App {
                         ui.label(RichText::new(txt).color(p.muted).size(12.0));
                     }
                     if self.watch_ok {
-                        ui.label(RichText::new(tr!("● suivi live")).color(p.live).size(12.0))
-                            .on_hover_text(tr!("Les changements sur le disque apparaissent sans recharger la vue"));
+                        let (r, resp) = ui.allocate_exact_size(vec2(10.0, 12.0), Sense::hover());
+                        ui.painter().circle_filled(r.center(), 3.0, p.live);
+                        resp.on_hover_text(tr!("Suivi en direct"));
                     }
                     if let Some((label, done, total, cur)) = &self.progress {
                         let frac = if *total > 0 { *done as f32 / *total as f32 } else { 0.0 };
@@ -652,7 +684,8 @@ impl App {
                         if t.loading {
                             ui.label(RichText::new(tr!("chargement…")).color(p.muted).size(12.0));
                         } else {
-                            ui.label(RichText::new(tr!("ouvert en {ms} ms", ms = format!("{:.0}", t.load_ms.max(1.0)))).color(p.muted).size(12.0));
+                            let ms = format!("{:.0} ms", t.load_ms.max(1.0));
+                            ui.label(RichText::new(&ms).color(p.muted).size(12.0)).on_hover_text(tr!("ouvert en {ms} ms", ms = format!("{:.0}", t.load_ms.max(1.0))));
                         }
                     });
                 });
@@ -925,10 +958,12 @@ impl App {
         // grandes vignettes : colonnes d'au moins 180 px étirées sur toute la largeur
         let gap = 12.0;
         let avail = ui.available_width() - 32.0;
-        let cols = ((avail + gap) / (180.0 + gap)).floor().max(1.0) as usize;
+        let cols = ((avail + gap) / (160.0 + gap)).floor().max(1.0) as usize;
         let cell_w = ((avail - gap * (cols as f32 - 1.0)) / cols as f32).min(300.0);
         let thumb_h = (cell_w * 0.47).round();
-        let cell_h = thumb_h + 66.0;
+        // maquette A : carte = vignette + 58, 12 entre deux rangées
+        let card_h = thumb_h + 58.0;
+        let cell_h = card_h + gap - ui.spacing().item_spacing.y;
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("grid_cols"), cols));
         let n = self.tabs[ai].view.len();
         let rows = n.div_ceil(cols);
@@ -947,6 +982,8 @@ impl App {
         }
         let mut acts = Vec::new();
         let searching = self.tabs[ai].search.is_some() || crate::recents::is_recents(&self.tabs[ai].path);
+        // carte choisie / survolée : aplat clair sur le verre (maquette A), à l'opacité choisie
+        let (carte_sel, carte_survol) = if self.hab.avec_image() { (self.voile(0.7, 0.10), self.voile(0.45, 0.06)) } else { (p.sel_bg, p.hover_bg) };
         let out = sa.show_rows(ui, cell_h, rows, |ui, range| {
             for row in range {
                 let (row_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), cell_h), Sense::hover());
@@ -954,14 +991,22 @@ impl App {
                     let vi = row * cols + c;
                     let t = &self.tabs[ai];
                     let Some(e) = t.entry(vi).cloned() else { break };
-                    let rect = Rect::from_min_size(pos2(row_rect.left() + 16.0 + c as f32 * (cell_w + gap), row_rect.top() + 4.0), vec2(cell_w, cell_h - 12.0));
+                    let rect = Rect::from_min_size(pos2(row_rect.left() + 16.0 + c as f32 * (cell_w + gap), row_rect.top()), vec2(cell_w, card_h));
                     let resp = ui.interact(rect, ui.id().with(("cell", &e.path)), Sense::click_and_drag());
                     let selected = t.selected.contains(&e.path);
                     let mark = t.marks.get(&e.path).copied();
                     let renaming = t.renaming.as_ref().map(|r| r.path == e.path).unwrap_or(false);
                     let drop_hover = e.is_dir && resp.dnd_hover_payload::<DragPaths>().is_some();
                     // (survol sans fondu : une animation par cellule garderait un état par fichier vu)
-                    let bg = if selected || drop_hover { p.sel_bg } else if resp.hovered() { p.hover_bg } else { Color32::TRANSPARENT };
+                    let bg = if drop_hover {
+                        p.sel_bg
+                    } else if selected {
+                        carte_sel
+                    } else if resp.hovered() {
+                        carte_survol
+                    } else {
+                        Color32::TRANSPARENT
+                    };
                     ui.painter().rect_filled(rect, CornerRadius::same(12), bg);
                     if selected {
                         ui.painter().rect_stroke(rect, CornerRadius::same(12), Stroke::new(2.0, p.accent), StrokeKind::Inside);
@@ -986,10 +1031,10 @@ impl App {
                         if lt > 0.0 {
                             let col = if m.kind == Act::Created { p.add } else { p.live };
                             let txt = format!("{} · {}", m.kind.label(), ago(m.at.elapsed().as_secs_f32()));
-                            let g = ui.painter().layout_no_wrap(txt, FontId::new(11.0, socle::theme::bold()), Color32::WHITE.gamma_multiply(lt.max(0.3)));
-                            let lr = Rect::from_min_size(thumb.min + vec2(4.0, 4.0), g.size() + vec2(10.0, 4.0));
-                            ui.painter().rect_filled(lr, CornerRadius::same(3), col.gamma_multiply(lt.max(0.3)));
-                            ui.painter().galley(lr.min + vec2(5.0, 2.0), g, Color32::WHITE);
+                            let g = ui.painter().layout_no_wrap(txt, FontId::new(10.5, socle::theme::bold()), Color32::WHITE.gamma_multiply(lt.max(0.3)));
+                            let lr = Rect::from_min_size(thumb.min + vec2(6.0, 6.0), vec2(g.size().x + 20.0, 20.0));
+                            ui.painter().rect_filled(lr, CornerRadius::same(10), col.gamma_multiply(lt.max(0.3)));
+                            ui.painter().galley(pos2(lr.left() + 10.0, lr.center().y - g.size().y / 2.0), g, Color32::WHITE);
                         }
                     }
                     let tint = self.color_of(&e.path);
@@ -1002,16 +1047,16 @@ impl App {
                         ui.painter().circle_filled(pos2(thumb.right() - 9.0, thumb.top() + 9.0), 5.0, c);
                     }
                     let name = if searching { e.display.clone().unwrap_or_else(|| e.name.clone()) } else { e.name.clone() };
-                    let name_rect = Rect::from_min_size(pos2(rect.left() + 10.0, thumb.bottom() + 5.0), vec2(cell_w - 20.0, 20.0));
+                    let name_rect = Rect::from_min_size(pos2(rect.left() + 10.0, thumb.bottom() + 6.0), vec2(cell_w - 20.0, 20.0));
                     if renaming {
                         self.rename_box(ui, name_rect, &mut acts);
                     } else {
-                        let font = if selected { FontId::new(13.5, socle::theme::bold()) } else { FontId::proportional(13.5) };
+                        let font = if selected { FontId::new(13.0, socle::theme::bold()) } else { FontId::proportional(13.0) };
                         paint_text_left(ui, name_rect, name_rect.left(), &name, font, tint.unwrap_or(p.text), name_rect.width());
                     }
                     let meta = if e.is_dir { tr!("Dossier").to_string() } else { fsx::human_size(e.size) };
                     let meta_rect = name_rect.translate(vec2(0.0, 18.0));
-                    paint_text_left(ui, meta_rect, meta_rect.left(), &meta, FontId::proportional(12.0), p.muted, meta_rect.width());
+                    paint_text_left(ui, meta_rect, meta_rect.left(), &meta, FontId::proportional(11.5), p.muted, meta_rect.width());
                     self.row_interactions(ui, &resp, e, selected, &mut acts);
                 }
             }
@@ -1233,27 +1278,25 @@ impl App {
         if sel.len() > 1 {
             let size: u64 = t.source().iter().filter(|e| t.selected.contains(&e.path)).map(|e| e.size).sum();
             ui.label(RichText::new(tr!("{n} élément sélectionné|{n} éléments sélectionnés", n = sel.len())).size(15.0).strong());
-            ui.label(RichText::new(tr!("Taille des fichiers : {taille}", taille = fsx::human_size(size))).color(p.muted));
+            ui.label(RichText::new(fsx::human_size(size)).color(p.muted));
             return;
         }
         let Some(e) = focus else {
             ui.label(RichText::new(t.title()).size(15.0).strong());
             ui.label(RichText::new(tr!("{n} élément|{n} éléments", n = t.entries.len())).color(p.muted));
-            ui.add_space(8.0);
-            ui.label(RichText::new(tr!("Sélectionne un fichier pour l’aperçu.")).color(p.muted));
             return;
         };
         // Coffre : aucun aperçu (contenu chiffré), juste de quoi l'ouvrir.
         if crate::coffre::est_coffre(&e.path) {
             ui.label(RichText::new(&e.name).size(15.0).strong());
-            ui.label(RichText::new(tr!("Coffre chiffré : pas d’aperçu.")).color(p.muted));
-            if ui.button(tr!("Ouvrir le coffre…")).clicked() {
+            ui.label(RichText::new(tr!("Coffre chiffré")).color(p.muted));
+            if ui.button(tr!("Ouvrir")).clicked() {
                 self.actions.push(Action::Coffre(Some(e.path.clone())));
             }
             return;
         }
         let w = ui.available_width();
-        let box_h = (w * 0.62).clamp(150.0, 240.0);
+        let box_h = (w * 0.647).clamp(150.0, 240.0); // (176 pour 272 de large, comme la maquette)
         let (rect, _) = ui.allocate_exact_size(vec2(w, box_h), Sense::hover());
         let mut drawn = false;
         if e.has_thumb() {
@@ -1289,12 +1332,21 @@ impl App {
                 paint_icon(ui, rect.center(), 64.0, entry_icon(&e), col);
             }
         }
-        ui.add_space(14.0);
-        ui.label(RichText::new(&e.name).size(17.0).family(socle::theme::bold()));
-        ui.label(RichText::new(fsx::kind_label(&e)).color(p.muted).size(12.5));
-        ui.add_space(10.0);
+        // Mesures de la maquette A (en points, depuis le bas de l'image) : nom +24, type +46,
+        // détails toutes les 32 à partir de +76 (trait fin sous chacun), puis les boutons.
+        let x0 = rect.left() + 4.0;
+        let x1 = rect.right() - 4.0;
+        let nom = Rect::from_min_max(pos2(x0, rect.bottom() + 12.0), pos2(x1, rect.bottom() + 36.0));
+        paint_text_left(ui, nom, x0, &e.name, FontId::new(17.0, socle::theme::bold()), p.text, nom.width());
+        let kind = nom.translate(vec2(0.0, 22.0));
+        paint_text_left(ui, kind, x0, &fsx::kind_label(&e), FontId::proportional(12.5), p.muted, kind.width());
         // détails : libellé à gauche, valeur à droite, séparés par des traits fins
         let mut rows: Vec<(&str, String, Color32)> = Vec::new();
+        if !e.is_dir && e.has_thumb() && socle::images::is_supported(&e.path) {
+            if let Some((w, h)) = self.image_dims(&e.path, e.modified) {
+                rows.push((tr!("Dimensions"), format!("{w} × {h}"), p.text));
+            }
+        }
         if !e.is_dir {
             rows.push((tr!("Taille"), fsx::human_size(e.size), p.text));
         } else if let Some(s) = self.sizes.map.get(&e.path) {
@@ -1307,54 +1359,76 @@ impl App {
         if let Some(k) = self.git_kind(&e.path) {
             rows.push(("Git", k.label().to_string(), p.live));
         }
-        for (k, v, c) in rows {
-            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
-            paint_text_left(ui, r, r.left(), k, FontId::proportional(12.5), p.muted, r.width() * 0.4);
-            paint_text_right(ui, r, r.right(), &v, FontId::proportional(12.5), c);
-            ui.painter().hline(r.x_range(), r.bottom(), Stroke::new(1.0, p.border));
+        // dossier : les deux derniers niveaux (« Images › Fonds d'écran »), utile dans les
+        // résultats de recherche et les récents
+        if let Some(parent) = e.path.parent() {
+            let noms: Vec<String> = parent.components().rev().take(2).map(|c| c.as_os_str().to_string_lossy().trim_end_matches('\\').to_string()).collect();
+            let deux = noms.iter().rev().cloned().collect::<Vec<_>>().join(" › ");
+            let large = ui.painter().layout_no_wrap(deux.clone(), FontId::proportional(12.5), p.text).size().x > (rect.width() - 8.0) * 0.62;
+            let txt = if large { noms.first().cloned().unwrap_or_default() } else { deux };
+            rows.push((tr!("Dossier"), txt, p.text));
         }
-        ui.add_space(18.0);
+        let mut yy = rect.bottom() + 76.0;
+        for (k, v, c) in rows {
+            let r = Rect::from_min_max(pos2(x0, yy - 12.0), pos2(x1, yy + 12.0));
+            paint_text_left(ui, r, x0, k, FontId::proportional(12.5), p.muted, r.width() * 0.4);
+            // valeur à droite, abrégée si elle mange le libellé
+            let max = r.width() * 0.62;
+            if ui.painter().layout_no_wrap(v.clone(), FontId::proportional(12.5), c).size().x > max {
+                paint_text_left(ui, r, x1 - max, &v, FontId::proportional(12.5), c, max);
+            } else {
+                paint_text_right(ui, r, x1, &v, FontId::proportional(12.5), c);
+            }
+            ui.painter().hline(x0..=x1, yy + 15.0, Stroke::new(1.0, p.border));
+            yy += 32.0;
+        }
+        yy += 10.0;
         // Action principale en grand bouton d'accent : « Mettre en fond ici » pour une image,
         // sinon « Ouvrir » ; les autres en dessous, côte à côte.
         let image = !e.is_dir && socle::images::is_supported(&e.path);
-        let w = ui.available_width();
-        let big = |ui: &mut Ui, icon: Icon, label: &str| {
-            let (r, resp) = ui.allocate_exact_size(vec2(w, 40.0), Sense::click());
+        let (bx0, bx1) = (rect.left() + 2.0, rect.right() - 2.0);
+        let big = |ui: &mut Ui, r: Rect, icon: Icon, label: &str| {
+            let resp = ui.interact(r, ui.id().with(("apercu_action", label)), Sense::click());
             let fill = if resp.hovered() { blend(p.accent, Color32::BLACK, 0.12) } else { p.accent };
-            ui.painter().rect_filled(r, CornerRadius::same(12), fill);
+            ui.painter().rect_filled(r, CornerRadius::same(20), fill);
             let g = ui.painter().layout_no_wrap(label.to_string(), FontId::new(14.0, socle::theme::bold()), p.on_accent);
             let x = r.center().x - (g.size().x + 24.0) / 2.0;
             paint_icon(ui, pos2(x + 8.0, r.center().y), 16.0, icon, p.on_accent);
             ui.painter().galley(pos2(x + 24.0, r.center().y - g.size().y / 2.0), g, p.on_accent);
             resp.on_hover_cursor(egui::CursorIcon::PointingHand)
         };
-        let second = |ui: &mut Ui, icon: Icon, label: &str, bw: f32| {
-            let (r, resp) = ui.allocate_exact_size(vec2(bw, 36.0), Sense::click());
-            ui.painter().rect(r, CornerRadius::same(12), if resp.hovered() { p.hover_bg } else { Color32::TRANSPARENT }, Stroke::new(1.0, p.border), StrokeKind::Inside);
-            paint_icon(ui, pos2(r.left() + 20.0, r.center().y), 15.0, icon, p.text);
-            paint_text_left(ui, r, r.left() + 36.0, label, FontId::proportional(13.0), p.text, r.width() - 42.0);
+        let fond_bouton = if self.hab.avec_image() { self.voile(0.5, 0.06) } else { Color32::TRANSPARENT };
+        let second = |ui: &mut Ui, r: Rect, icon: Icon, label: &str| {
+            let resp = ui.interact(r, ui.id().with(("apercu_action2", label)), Sense::click());
+            ui.painter().rect(r, CornerRadius::same(18), if resp.hovered() { p.hover_bg } else { fond_bouton }, Stroke::new(1.0, p.border), StrokeKind::Inside);
+            paint_icon(ui, pos2(r.left() + 22.0, r.center().y), 15.0, icon, p.text);
+            paint_text_left(ui, r, r.left() + 38.0, label, FontId::proportional(13.0), p.text, r.width() - 44.0);
             resp
         };
+        let b1 = Rect::from_min_max(pos2(bx0, yy), pos2(bx1, yy + 40.0));
         if image {
-            if big(ui, Icon::Image, tr!("Mettre en fond ici")).on_hover_text(tr!("Cette image devient le fond de l’Explorateur (réglages dans Apparence)")).clicked() {
+            if big(ui, b1, Icon::Image, tr!("Mettre en fond ici")).on_hover_text(tr!("Cette image devient le fond de l’Explorateur")).clicked() {
                 self.actions.push(Action::SetBackground(e.path.clone()));
             }
-        } else if big(ui, Icon::Open, tr!("Ouvrir")).clicked() {
+        } else if big(ui, b1, Icon::Open, tr!("Ouvrir")).clicked() {
             self.actions.push(Action::Open(e.path.clone()));
         }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            let ow = ui.painter().layout_no_wrap(tr!("Ouvrir").to_string(), FontId::proportional(13.0), p.text).size().x + 52.0;
-            if image && second(ui, Icon::Open, tr!("Ouvrir"), ow).clicked() {
+        let bw = (bx1 - bx0 - 8.0) / 2.0;
+        let b2 = Rect::from_min_size(pos2(bx0, yy + 48.0), vec2(bw, 36.0));
+        let b3 = Rect::from_min_size(pos2(b2.right() + 8.0, yy + 48.0), vec2(bw, 36.0));
+        let copier = if image {
+            if second(ui, b2, Icon::Open, tr!("Ouvrir")).clicked() {
                 self.actions.push(Action::Open(e.path.clone()));
             }
-            let bw = if image { w - ow - 8.0 } else { w };
-            if second(ui, Icon::Copy, tr!("Copier le chemin"), bw).clicked() {
-                self.ctx.copy_text(e.path.to_string_lossy().into_owned());
-                self.toast(tr!("Chemin copié"), false);
-            }
-        });
+            second(ui, b3, Icon::Copy, tr!("Chemin")).on_hover_text(tr!("Copier le chemin"))
+        } else {
+            second(ui, b2.union(b3), Icon::Copy, tr!("Copier le chemin"))
+        };
+        if copier.clicked() {
+            self.ctx.copy_text(e.path.to_string_lossy().into_owned());
+            self.toast(tr!("Chemin copié"), false);
+        }
+        ui.advance_cursor_after_rect(b2.union(b3));
     }
 
     // ---------- Vue Dev ----------
@@ -1387,7 +1461,6 @@ impl App {
             ui.add_space(30.0);
             ui.vertical_centered(|ui| {
                 ui.label(RichText::new(tr!("Ce dossier n’est pas suivi par git")).size(16.0).strong());
-                ui.label(RichText::new(tr!("Le suivi live des fichiers reste actif ci-dessous.")).color(p.muted));
                 ui.add_space(10.0);
                 if ui.button(tr!("Initialiser un dépôt git ici")).clicked() {
                     self.actions.push(Action::GitInit(cur.clone()));
@@ -1426,7 +1499,7 @@ impl App {
         if repo.changes.is_empty() {
             ui.add_space(20.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new(if repo.loaded { tr!("Rien à commit, l’arbre de travail est propre ✓") } else { tr!("Lecture du statut git…") }).color(p.muted));
+                ui.label(RichText::new(if repo.loaded { tr!("Rien à commit") } else { tr!("Lecture du statut git…") }).color(p.muted));
             });
             self.actions.extend(acts);
             return;
@@ -1527,7 +1600,6 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(RichText::new("●").color(if self.activity_paused { p.muted } else { p.live }));
             ui.label(RichText::new(tr!("Activité en direct")).size(14.0).strong());
-            ui.label(RichText::new(tr!("sans recharger la vue")).color(p.muted).size(12.0));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button(tr!("Effacer")).clicked() {
                     self.activity.clear();
@@ -1551,7 +1623,7 @@ impl App {
             return;
         }
         if self.activity.is_empty() {
-            ui.label(RichText::new(tr!("Aucun changement pour l’instant. Les fichiers modifiés par Claude ou un autre outil s’afficheront ici en temps réel.")).color(p.muted));
+            ui.label(RichText::new(tr!("Aucun changement")).color(p.muted));
             return;
         }
         let root = self.repo.as_ref().map(|r| r.root.clone());
@@ -1732,10 +1804,8 @@ impl App {
         let Some(root) = self.repo.as_ref().map(|r| r.root.clone()) else { return };
         let ids: Vec<u64> = self.bursts.list.iter().filter(|b| b.root == root).map(|b| b.id).collect();
         if ids.is_empty() {
-            ui.label(
-                RichText::new(tr!("Aucune passe pour l’instant. Les fichiers modifiés d’affilée (par Claude ou un autre outil) sont regroupés ici ; une passe se termine après 20 s sans écriture."))
-                    .color(p.muted),
-            );
+            ui.label(RichText::new(tr!("Aucune passe")).color(p.muted))
+                .on_hover_text(tr!("Les fichiers modifiés d’affilée (par Claude ou un autre outil) sont regroupés ici ; une passe se termine après 20 s sans écriture."));
             return;
         }
         let mut acts = Vec::new();

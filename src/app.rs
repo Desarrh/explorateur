@@ -471,6 +471,9 @@ pub struct App {
     /// Début du fichier texte affiché en aperçu (chemin, date, texte), lu sur un thread.
     pub preview_cache: Option<(PathBuf, Option<SystemTime>, Option<Arc<str>>)>,
     preview_pending: Option<(PathBuf, Option<SystemTime>)>,
+    /// Dimensions de l'image affichée dans l'aperçu (lues sur un thread, en-tête seulement).
+    dims: Arc<std::sync::Mutex<(PathBuf, Option<SystemTime>, Option<(u32, u32)>)>>,
+    dims_demande: (PathBuf, Option<SystemTime>),
     preview_tx: Sender<(PathBuf, Option<SystemTime>, Option<Arc<str>>)>,
     preview_rx: Receiver<(PathBuf, Option<SystemTime>, Option<Arc<str>>)>,
     /// Disques relus sur un thread (un disque en veille peut mettre des secondes à répondre).
@@ -752,6 +755,8 @@ impl App {
             actions: vec![],
             preview_cache: None,
             preview_pending: None,
+            dims: Default::default(),
+            dims_demande: Default::default(),
             viewer_formats: None,
             formats: HashMap::new(),
             formats_tx: ftx,
@@ -1581,6 +1586,29 @@ impl App {
             std::thread::spawn(move || {
                 let t = fsx::read_text_preview(&p, 64 * 1024).map(Arc::from);
                 let _ = tx.send((p, modified, t));
+                ctx.request_repaint();
+            });
+        }
+        None
+    }
+
+    /// Largeur × hauteur d'une image (en-tête lu sur un thread ; `None` en attendant ou si le
+    /// format n'est pas lisible).
+    pub fn image_dims(&mut self, path: &Path, modified: Option<SystemTime>) -> Option<(u32, u32)> {
+        let key = (path.to_path_buf(), modified);
+        if let Ok(d) = self.dims.lock() {
+            if d.0 == key.0 && d.1 == key.1 {
+                return d.2;
+            }
+        }
+        if self.dims_demande != key {
+            self.dims_demande = key.clone();
+            let (slot, ctx) = (self.dims.clone(), self.ctx.clone());
+            std::thread::spawn(move || {
+                let d = image::image_dimensions(&key.0).ok();
+                if let Ok(mut s) = slot.lock() {
+                    *s = (key.0, key.1, d);
+                }
                 ctx.request_repaint();
             });
         }

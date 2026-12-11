@@ -326,9 +326,6 @@ impl App {
             ui.label(RichText::new(&self.sync.status).size(11.5).color(if self.sync.status.starts_with(&tr!("Arrêtée : {e}", e = "")) { p.del } else { p.muted }));
         }
         let Some(snap) = &self.sync.snap else { return };
-        if snap.folders.is_empty() {
-            ui.label(RichText::new(tr!("Clic droit sur un dossier → Synchroniser ce dossier")).size(11.5).color(p.muted));
-        }
         for f in &snap.folders {
             let online = f.devices.iter().filter(|d| snap.devices.iter().any(|x| &x.id == *d && x.connected)).count();
             let (state, busy) = label_state(f, online);

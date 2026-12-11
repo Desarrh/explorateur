@@ -186,7 +186,7 @@ impl App {
                         });
                         ui.add_space(6.0);
                         if results.is_empty() {
-                            ui.label(RichText::new(tr!("Rien ne correspond. Entrée ouvre un chemin tapé en entier.")).color(p.muted));
+                            ui.label(RichText::new(tr!("Aucun résultat")).color(p.muted)).on_hover_text(tr!("Entrée ouvre un chemin tapé en entier"));
                         }
                         let mut shown_header = false;
                         for (k, (pb, is_dir, name, from_index)) in results.iter().enumerate() {

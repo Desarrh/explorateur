@@ -159,7 +159,7 @@ automatique, presse-papiers) et `src/coffre_ui.rs` (fenêtre).
 
 ## 4. Direction artistique
 
-### Habillage (v0.6.0, socle 0.2 ; v0.6.1, socle 0.2.1)
+### Habillage (v0.6.0, socle 0.2 ; v0.6.1, socle 0.2.1 ; v0.7.0, socle 0.2.2)
 
 Direction « verre clair » : la maquette A (`C:\Dev\maquettes\explorateur\explorateur-a-verre.png`, code
 `explorateur_verre` dans `socle/examples/maquettes.rs`) est la **référence visuelle stricte** depuis la v0.6.1 ;
@@ -168,6 +168,20 @@ sans halo ni ombre colorée.
   `hab.commandes`, `hab.executer`) ; l'habillage décide (`hab.sombre()`), « Comme Windows » suit Windows en
   direct. Le bouton soleil / lune bascule Clair ↔ Sombre (`set_mode_theme`). L'ancien réglage `dark` est lu une
   fois, converti en `apparence.theme`, puis n'est plus écrit.
+- **Opacité choisie** (v0.7.0, socle 0.2.2) : curseur « Opacité » de 0 à 100 % dans Apparence et Ctrl+K
+  (`apparence.verre.moins / plus / zero / auto`). Les aplats que l'appli peint elle-même sur le verre (onglet
+  actif, carte choisie, Bureau / Dev, champ de recherche, boutons de l'aperçu) suivent cette opacité
+  (`App::opacite`, `App::voile`) ; à 0 % on voit le fond d'écran. Le verre clair est translucide.
+- **Fidélité à la maquette A** (v0.7.0) : mêmes nombres que `explorateur_verre` (points egui ; captures à
+  `CAPTURE_PPP=1.25`, comparées au pixel près, `C:\Dev\maquettes\explorateur\comparaison.png`) : marge 14, écart
+  10, barre latérale 232 (rayon 16, entrées de 32 tous les 33, icône à 22, texte à 40, barre d'accent 3 × 16),
+  onglets 36 de haut (rayon 12, actif seul en verre, texte 13), barre d'adresse 46 (rayon 14), recherche en
+  pilule 30 (rayon 15), contenu (rayon 16, titre gras 18 centré à 26, cartes à 54 : vignette + 58, 12 entre
+  deux, rayon 12, nom 13, détail 11,5), aperçu 300 (image 176, nom gras 17, détails toutes les 32, bouton
+  d'accent 40 en pilule rayon 20, boutons secondaires 36 rayon 18), disques 54 chacun (barre 5).
+- **Textes courts** (v0.7.0) : icône + infobulle partout où c'est possible ; plus de lignes d'aide ni de
+  phrases d'état (« ● suivi live » → point coloré, « ouvert en 3 ms » → « 3 ms », « + Nouveau groupe » → « + »
+  sur l'en-tête du dernier groupe) ; libellés du menu ⋯ raccourcis.
 - **Fond** : par défaut le fond d'écran Windows flouté (`identite::EXPLORATEUR`, accent sarcelle `#0F7366` en
   clair, `#3EC6B5` en sombre) ; image, dossier en diaporama, Spotlight ou uni au choix dans **Apparence**
   (menu ⋯ ou Ctrl+K). La vue Dev peut avoir son propre fond (`hab.vue("dev")`, case « Fond propre à cette vue »).
@@ -176,13 +190,13 @@ sans halo ni ombre colorée.
 - **Blocs flottants séparés** (v0.6.1), le fond visible entre eux (marge 14, écart 10) : barre latérale,
   onglets en pastilles de verre, barre d'adresse, contenu (en-tête, liste ou grille, barre d'état), aperçu.
   Dedans, des aplats nets et des traits fins. Pas de halo, pas d'ombre colorée, pas de texte de remplissage.
-- **Hiérarchie** : nom de l'appli en tête de la barre latérale ; gros titre du dossier (gras 21) + nombre
+- **Hiérarchie** : nom de l'appli en tête de la barre latérale ; gros titre du dossier (gras 18) + nombre
   d'éléments et taille des fichiers ; onglet actif plus clair et en gras ; dossier courant en pastille
   d'accent dans la barre d'adresse ; élément actif de la barre latérale en gras avec une barre d'accent ; titres
   de sections en petites capitales grasses. Segoe UI Bold chargé (`FontOptions { bold: true }`, ~1 Mo).
 - **Barre latérale** : Bureau / Dev en haut (déplacé de la barre d'outils), icônes propres à chaque entrée
   par défaut de l'accès rapide, disques avec barre d'espace et espace libre.
-- **Grille** : grandes vignettes (colonnes d'au moins 180 px étirées, photo rognée au cadre), survol en aplat,
+- **Grille** : grandes vignettes (colonnes d'au moins 160 points étirées, photo rognée au cadre), survol en aplat,
   sélection en aplat + liseré d'accent 2 px, étiquette « modifié · 3 s » (couleur
   live, s'estompe en 8 s) sur la vignette d'un fichier changé sur le disque. Pas d'animation par cellule (un
   état par fichier vu resterait en mémoire).
@@ -220,6 +234,21 @@ sans halo ni ombre colorée.
 
   Grille : +1 ms par image (cinq zones de verre au lieu de deux, vignettes plus grandes), toujours loin des
   16 ms d'une image à 60 Hz.
+
+  v0.7.0 (opacité choisie, maquette au pixel, textes courts), même banc, v0.6.1 remesurée le même jour
+  (démarrage : 8 lancements alternés de chaque exe ; grille : 4 alternés ; le reste : médiane de 3) :
+
+  | | v0.6.1 | v0.7.0 |
+  |---|---|---|
+  | 1re image | 85 ms | 77 ms |
+  | Dossier affiché | 105 ms | 99 ms |
+  | CPU au repos (20 s) | 0 ms | 0 ms |
+  | RAM privée au repos | 31,9 Mo | 31,5 Mo |
+  | Défilement liste (médiane / p95) | 5,5 / 7,6 ms | 5,5 / 7,5 ms |
+  | Défilement grille (médiane / p95) | 6,4 / 9,5 ms | 5,8 / 8,2 ms |
+  | Exe | 17,9 Mo | 18,0 Mo |
+
+  (Machine plus chargée ce soir-là que pour les tableaux précédents : comparer les colonnes entre elles.)
 
   Le fond arrive sur un thread après la 1re image ; le verre ne ralentit pas le défilement (les panneaux
   transparents laissent moins de surfaces à peindre à egui). +11 ms au démarrage : police grasse et habillage.

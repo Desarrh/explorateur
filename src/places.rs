@@ -372,22 +372,23 @@ impl App {
                 ui.expand_to_include_rect(ui.max_rect()); // (sinon le panneau rétrécit à son contenu)
                 self.verre_r(ui, ui.max_rect(), 16.0);
                 ui.spacing_mut().item_spacing.y = 1.0;
-                let inner = ui.max_rect().shrink2(vec2(10.0, 14.0));
+                // mesures de la maquette A : entrées à 8 du bord, titre de l'appli à 16 du haut
+                let m = ui.max_rect();
+                let inner = Rect::from_min_max(m.min + vec2(8.0, 16.0), m.max - vec2(8.0, 14.0));
                 let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(inner));
                 let ui = &mut ui;
-                // nom de l'appli (carré d'accent + titre), comme la maquette
+                // nom de l'appli (carré d'accent + titre)
                 let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
-                let tile = Rect::from_min_size(pos2(head.left() + 6.0, head.top() + 1.0), vec2(30.0, 30.0));
+                let tile = Rect::from_min_size(pos2(head.left() + 8.0, head.top()), vec2(30.0, 30.0));
                 ui.painter().rect_filled(tile, CornerRadius::same(8), p.accent);
                 crate::ui::paint_icon(ui, tile.center(), 17.0, Icon::Folder, p.on_accent);
                 ui.painter().text(pos2(tile.right() + 10.0, tile.center().y), egui::Align2::LEFT_CENTER, "Explorateur", FontId::new(16.0, socle::theme::bold()), p.text);
-                ui.add_space(8.0);
+                ui.add_space(11.0);
                 // Bureau / Dev : la vue, tout en haut
-                let mut seg = if self.s.dev { 1 } else { 0 };
-                if socle::ui::segmented(ui, &p, &mut seg, &[(Some(Icon::Grid), tr!("Bureau")), (Some(Icon::Code), "Dev")]) {
-                    self.s.dev = seg == 1;
+                if let Some(dev) = self.bureau_dev(ui) {
+                    self.s.dev = dev;
                 }
-                ui.add_space(4.0);
+                ui.add_space(3.0);
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     let mut acts = Vec::new();
                     if self.s.dev {
@@ -454,42 +455,68 @@ impl App {
                             }
                         }
                     }
-                    // Créer un groupe (petit lien discret sous les groupes)
-                    ui.add_space(2.0);
-                    if ui.add(egui::Button::new(RichText::new(tr!("+ Nouveau groupe")).size(11.5).color(p.muted)).frame(false)).clicked() {
-                        acts.push(Action::Place(PlaceAction::GroupNew(None)));
-                    }
                     self.draw_sync_section(ui, &mut acts);
                     self.section(ui, tr!("Disques"), &mut acts, None);
                     for d in self.drives.clone() {
-                        self.side_item(ui, Icon::Drive, &d.label, &d.root, None, &mut acts, |_, _, _| {});
-                        // espace occupé : barre fine (rouge au-delà de 90 %) et espace libre en clair
+                        // maquette A : nom, barre fine (rouge au-delà de 90 %) et espace libre
+                        // alignés sur le texte, 54 par disque
+                        let r = self.side_item(ui, Icon::Drive, &d.label, &d.root, None, &mut acts, |_, _, _| {});
                         let used = 1.0 - d.free as f32 / d.total.max(1) as f32;
-                        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
-                        let bar = Rect::from_min_size(pos2(rect.left() + 10.0, rect.top()), vec2(rect.width() - 20.0, 4.0));
-                        ui.painter().rect_filled(bar, CornerRadius::same(2), p.soft);
+                        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 21.0), Sense::hover());
+                        let x = r.rect.left() + 40.0;
+                        let bar = Rect::from_min_size(pos2(x, r.rect.center().y + 14.0), vec2(rect.right() - 14.0 - x, 5.0));
+                        ui.painter().rect_filled(bar, CornerRadius::same(3), p.soft);
                         let mut fill = bar;
                         fill.set_width(bar.width() * used);
-                        ui.painter().rect_filled(fill, CornerRadius::same(2), if used > 0.9 { p.del } else { p.accent });
+                        ui.painter().rect_filled(fill, CornerRadius::same(3), if used > 0.9 { p.del } else if used > 0.75 { p.live } else { p.accent });
                         let libre = tr!("{libre} libres sur {total}", libre = crate::fsx::human_size(d.free), total = crate::fsx::human_size(d.total));
-                        socle::ui::paint_text_left(ui, Rect::from_min_max(pos2(rect.left(), bar.bottom() + 2.0), rect.max), rect.left() + 10.0, &libre, FontId::proportional(11.5), p.muted, rect.width() - 20.0);
+                        let t = Rect::from_center_size(pos2(rect.center().x, r.rect.center().y + 30.0), vec2(rect.width(), 16.0));
+                        socle::ui::paint_text_left(ui, t, x, &libre, FontId::proportional(11.5), p.muted, rect.right() - x);
                     }
                     self.actions.extend(acts);
                 });
             });
     }
 
+    /// Bureau / Dev (maquette A) : 32 de haut, 6 du bord, moitié active claire en relief.
+    fn bureau_dev(&self, ui: &mut Ui) -> Option<bool> {
+        let p = self.pal;
+        let (full, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
+        let seg = full.shrink2(vec2(6.0, 0.0));
+        ui.painter().rect_filled(seg, CornerRadius::same(10), p.soft);
+        let half = vec2(seg.width() / 2.0 - 3.0, 26.0);
+        let mut choix = None;
+        let tip = socle::i18n::keys("Ctrl+Maj+D");
+        for (i, nom) in [tr!("Bureau"), "Dev"].into_iter().enumerate() {
+            let r = Rect::from_min_size(seg.min + vec2(3.0 + i as f32 * half.x, 3.0), half);
+            let on = self.s.dev == (i == 1);
+            let resp = ui.interact(r, ui.id().with(("bureau_dev", i)), Sense::click());
+            if on {
+                let fond = if self.hab.avec_image() { self.voile(0.9, 0.12) } else { p.surface };
+                ui.painter().rect_filled(r, CornerRadius::same(8), fond);
+            } else if resp.hovered() {
+                ui.painter().rect_filled(r, CornerRadius::same(8), p.hover_bg);
+            }
+            let font = if on { FontId::new(13.0, socle::theme::bold()) } else { FontId::proportional(13.0) };
+            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, nom, font, if on { p.text } else { p.muted });
+            if resp.on_hover_text(&tip).clicked() && !on {
+                choix = Some(i == 1);
+            }
+        }
+        choix
+    }
+
     /// Titre de section. Pour l'accès rapide : glisser des dossiers dessus les ajoute, et le clic
     /// droit propose de rétablir les entrées par défaut.
     fn section(&self, ui: &mut Ui, title: &str, acts: &mut Vec<Action>, kind: Option<SectionKind>) {
         let p = self.pal;
-        ui.add_space(6.0);
+        ui.add_space(3.0);
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::click());
         let hover_drop = kind.is_some() && resp.dnd_hover_payload::<DragPaths>().is_some();
         if hover_drop {
             ui.painter().rect_filled(rect, CornerRadius::same(5), p.sel_bg);
         }
-        ui.painter().text(pos2(rect.left() + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, title.to_uppercase(), FontId::new(10.5, socle::theme::bold()), p.muted);
+        ui.painter().text(pos2(rect.left() + 10.0, rect.center().y), egui::Align2::LEFT_CENTER, title.to_uppercase(), FontId::new(10.5, socle::theme::bold()), p.muted);
         if let Some(SectionKind::Quick) = kind {
             if let Some(d) = resp.dnd_release_payload::<DragPaths>() {
                 let dirs: Vec<PathBuf> = d.0.iter().filter(|x| x.is_dir()).cloned().collect();
@@ -505,23 +532,35 @@ impl App {
                 }
             });
         }
-        ui.add_space(2.0);
+        ui.add_space(4.0);
     }
 
     /// En-tête d'un groupe d'épingles : ▸/▾ + nom ; clic = replier ; clic droit = renommer,
     /// supprimer ; on peut y déposer des dossiers (épingler) ou une épingle (déplacer).
     fn group_header(&self, ui: &mut Ui, g: usize, gr: &PinGroup, acts: &mut Vec<Action>) -> egui::Response {
         let p = self.pal;
-        ui.add_space(6.0);
-        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::click());
+        ui.add_space(3.0);
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::click());
         let dropping = resp.dnd_hover_payload::<DragPaths>().is_some() || resp.dnd_hover_payload::<SideDrag>().is_some();
         let bg = if dropping { p.sel_bg } else if resp.hovered() { p.hover_bg } else { Color32::TRANSPARENT };
         ui.painter().rect_filled(rect, CornerRadius::same(5), bg);
         let chev = if gr.collapsed { Icon::ChevronRight } else { Icon::ChevronDown };
-        crate::ui::paint_icon(ui, pos2(rect.left() + 7.0, rect.center().y), 12.0, chev, p.muted);
+        crate::ui::paint_icon(ui, pos2(rect.left() + 9.0, rect.center().y), 12.0, chev, p.muted);
         let name = group_name(&gr.name).to_uppercase();
         let label = if gr.collapsed { format!("{}  ({})", name, gr.paths.len()) } else { name };
-        ui.painter().text(pos2(rect.left() + 17.0, rect.center().y), egui::Align2::LEFT_CENTER, label, FontId::new(10.5, socle::theme::bold()), p.muted);
+        ui.painter().text(pos2(rect.left() + 19.0, rect.center().y), egui::Align2::LEFT_CENTER, label, FontId::new(10.5, socle::theme::bold()), p.muted);
+        // « + » : nouveau groupe (sous le dernier groupe)
+        let plus = Rect::from_center_size(pos2(rect.right() - 12.0, rect.center().y), vec2(18.0, 18.0));
+        let plus_r = (g + 1 == self.s.pin_groups.len()).then(|| ui.interact(plus, ui.id().with(("groupe_plus", g)), Sense::click()));
+        if let Some(pr) = &plus_r {
+            crate::ui::paint_icon(ui, plus.center(), 12.0, Icon::Plus, if pr.hovered() { p.text } else { p.muted });
+        }
+        if let Some(pr) = plus_r {
+            if pr.on_hover_text(tr!("Nouveau groupe")).clicked() {
+                acts.push(Action::Place(PlaceAction::GroupNew(None)));
+            }
+        }
+        ui.add_space(4.0);
         if resp.clicked() {
             acts.push(Action::Place(PlaceAction::GroupToggle(g)));
         }
@@ -586,7 +625,7 @@ impl App {
             socle::theme::anim::fond(ui, rect, &r, on, p.hover_bg, p.sel_bg, CornerRadius::same(9));
         }
         if on {
-            ui.painter().rect_filled(Rect::from_min_size(pos2(rect.left(), rect.top() + 7.0), vec2(3.0, rect.height() - 14.0)), CornerRadius::same(2), p.accent);
+            ui.painter().rect_filled(Rect::from_min_size(pos2(rect.left(), rect.top() + 8.0), vec2(3.0, 16.0)), CornerRadius::same(2), p.accent);
         }
         if side_over {
             // trait d'insertion
@@ -594,9 +633,9 @@ impl App {
             ui.painter().line_segment([pos2(rect.left() + 4.0, y), pos2(rect.right() - 4.0, y)], egui::Stroke::new(2.0, p.accent));
         }
         let color = self.color_of(path);
-        crate::ui::paint_icon(ui, pos2(rect.left() + 20.0, rect.center().y), 17.0, icon, color.unwrap_or(if on { p.accent } else { p.muted }));
+        crate::ui::paint_icon(ui, pos2(rect.left() + 22.0, rect.center().y), 17.0, icon, color.unwrap_or(if on { p.accent } else { p.muted }));
         let font = if on { FontId::new(13.5, socle::theme::bold()) } else { FontId::proportional(13.5) };
-        socle::ui::paint_text_left(ui, rect, rect.left() + 38.0, name, font, color.unwrap_or(p.text), rect.width() - 44.0);
+        socle::ui::paint_text_left(ui, rect, rect.left() + 40.0, name, font, color.unwrap_or(p.text), rect.width() - 46.0);
         if r.clicked() {
             acts.push(Action::Navigate(path.clone()));
         }

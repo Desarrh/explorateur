@@ -1752,7 +1752,8 @@ fn coffre_valeur_d_une_ligne() {
 
 /// Capture de l'habillage (fond d'image, verre) : grille d'images, aperçu, un fichier modifié en direct.
 /// `CAPTURE_DIR=<dossier> cargo test --release capture_habillage -- --ignored`
-/// (`CAPTURE_VARIANTE=sombre` / `clair` : final-sombre.png / final-clair.png ; `sombre-liste` : vue liste ; `dev` : vue Dev)
+/// (`CAPTURE_VARIANTE=sombre` / `clair` / `transparent` : final-sombre.png / final-clair.png /
+/// final-transparent.png (clair, opacité 0 %) ; `sombre-liste` : vue liste ; `dev` : vue Dev)
 #[test]
 #[ignore]
 fn capture_habillage() {
@@ -1777,7 +1778,9 @@ fn capture_habillage() {
         source: socle::theme::fond::Source::Image { chemin: walls.join(r"ThemeC\img29.jpg") },
         flou: 0.12,
         voile: 0.08,
-        verre: 0.45,
+        verre: if variante == "transparent" { 0.0 } else { 0.4 },
+        // « transparent » : opacité 0 % choisie par l'utilisateur
+        exact: variante == "transparent",
         ..Default::default()
     };
     let mut apparence = socle::theme::Apparence::default();
@@ -1803,7 +1806,7 @@ fn capture_habillage() {
     let modifie = d.join("lac-matin.jpg");
     let name = match variante.as_str() {
         "" => "final.png".to_string(),
-        "sombre" | "clair" => format!("final-{variante}.png"),
+        "sombre" | "clair" | "transparent" => format!("final-{variante}.png"),
         v => format!("habillage-{v}.png"),
     };
     capture_png(
