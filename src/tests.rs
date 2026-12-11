@@ -496,11 +496,12 @@ pub fn capture_png(
             events: std::mem::take(&mut *CAPTURE_EVENTS.lock().unwrap()),
             ..Default::default()
         };
-        let o = ctx.run_ui(raw, |ui| {
+        let mut o = ctx.run_ui(raw, |ui| {
             app.tick();
             app.draw(ui);
             app.apply_actions();
         });
+        app.hab.contour_texte(&ctx, &mut o.shapes);
         let prims = ctx.tessellate(o.shapes, o.pixels_per_point);
         app.hab.composer(&ctx, &mut buf, w, h);
         let px: &mut [[u8; 4]] = bytemuck::cast_slice_mut(&mut buf[..]);
@@ -1783,10 +1784,17 @@ fn capture_habillage() {
         exact: variante == "transparent",
         ..Default::default()
     };
+    // « invisible » (sombre) : ce que fait la commande « Verre : invisible » (teinte, flou du verre et
+    // flou du fond à 0)
+    let fond = if variante.starts_with("invisible") {
+        socle::theme::fond::Fond { verre: 0.0, exact: true, flou_verre: 0.0, flou: 0.0, ..fond }
+    } else {
+        fond
+    };
     let mut apparence = socle::theme::Apparence::default();
     apparence.fond = Some(fond);
     apparence.accent = socle::theme::ModeAccent::Appli;
-    let dark = variante.contains("sombre");
+    let dark = variante.contains("sombre") || variante.starts_with("invisible");
     let s = crate::app::Settings {
         tabs: vec![d.clone(), dirs::download_dir().unwrap_or_default(), PathBuf::from(r"C:\Dev\socle")],
         sort: crate::app::Sort::Modified,
@@ -1803,11 +1811,12 @@ fn capture_habillage() {
         ..Default::default()
     };
     let recherche = variante.contains("recherche");
+    let palette = variante.contains("palette");
     let sel = d.join("couchant.jpg");
     let modifie = d.join("lac-matin.jpg");
     let name = match variante.as_str() {
         "" => "final.png".to_string(),
-        "sombre" | "clair" | "transparent" => format!("final-{variante}.png"),
+        "sombre" | "clair" | "transparent" | "invisible" => format!("final-{variante}.png"),
         v => format!("habillage-{v}.png"),
     };
     capture_png(
@@ -1826,6 +1835,16 @@ fn capture_habillage() {
                     app.tabs[0].filter = "r".into();
                     app.tabs[0].view_dirty = true;
                 }
+            }
+            // disques fictifs : jamais ceux de la machine dans une capture
+            let go = 1u64 << 30;
+            app.drives = vec![
+                crate::fsx::Drive { root: PathBuf::from(r"C:\"), fixed: true, label: "C:".into(), total: 476 * go, free: 182 * go },
+                crate::fsx::Drive { root: PathBuf::from(r"D:\"), fixed: true, label: "D:".into(), total: 931 * go, free: 604 * go },
+            ];
+            if palette && n >= 10 && !app.palette.is_open() {
+                // palette Ctrl+K ouverte sur les commandes du verre
+                app.palette.open_with("verre");
             }
             if n == 8 {
                 // un fichier réécrit par un autre programme : surlignage « modifié »

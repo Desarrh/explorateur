@@ -159,7 +159,7 @@ impl App {
             .fixed_pos(pos2(screen.center().x - w / 2.0, screen.top() + 90.0))
             .show(&ctx, |ui| {
                 Frame::new()
-                    .fill(p.surface)
+                    .fill(p.popup)
                     .stroke(Stroke::new(1.0, p.border))
                     .corner_radius(CornerRadius::same(12))
                     .inner_margin(Margin::same(10))
