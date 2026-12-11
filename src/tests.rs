@@ -478,8 +478,9 @@ pub fn capture_png(
     unsafe { std::env::set_var("SOCLE_TEST", "1") };
     // CAPTURE_LANG=en : capture en anglais (sinon français)
     socle::i18n::init(&[("en", include_str!("../lang/en.txt"))], &std::env::var("CAPTURE_LANG").unwrap_or_else(|_| "fr".into()));
-    let mut buf = vec![[0u8; 4]; w * h];
-    let mut renderer = EguiSoftwareRender::new(ColorFieldOrder::Rgba);
+    // tampon 0x00RRGGBB comme la fenêtre : fond d'image et verre de l'habillage, puis egui (BGRA)
+    let mut buf = vec![0u32; w * h];
+    let mut renderer = EguiSoftwareRender::new(ColorFieldOrder::Bgra);
     let ctx = egui::Context::default();
     let mut app = crate::app::App::new(&ctx, s);
     let t0 = std::time::Instant::now();
@@ -498,15 +499,16 @@ pub fn capture_png(
             app.apply_actions();
         });
         let prims = ctx.tessellate(o.shapes, o.pixels_per_point);
-        buf.iter_mut().for_each(|px| *px = [app.pal.bg.r(), app.pal.bg.g(), app.pal.bg.b(), 255]);
-        renderer.render(&mut BufferMutRef::new(&mut buf, w, h), &prims, &o.textures_delta, o.pixels_per_point);
+        app.hab.composer(&ctx, &mut buf, w, h);
+        let px: &mut [[u8; 4]] = bytemuck::cast_slice_mut(&mut buf[..]);
+        renderer.render(&mut BufferMutRef::new(px, w, h), &prims, &o.textures_delta, o.pixels_per_point);
         n += 1;
         if (ready(&app) && n > 12) || t0.elapsed().as_secs() > 20 {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(30));
     }
-    let raw: Vec<u8> = buf.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect();
+    let raw: Vec<u8> = buf.iter().flat_map(|&v| [(v >> 16) as u8, (v >> 8) as u8, v as u8, 255]).collect();
     image::RgbaImage::from_raw(w as u32, h as u32, raw).unwrap().save(out).unwrap();
 }
 
@@ -1743,4 +1745,68 @@ fn coffre_valeur_d_une_ligne() {
     assert_eq!(valeur("pas de deux-points"), None);
     assert_eq!(valeur("code PIN :"), None);
     assert_eq!(valeur("code PIN : 1234"), Some("1234"));
+}
+
+/// Capture de l'habillage (fond d'image, verre) : grille d'images, aperçu, un fichier modifié en direct.
+/// `CAPTURE_DIR=<dossier> cargo test --release capture_habillage -- --ignored`
+/// (`CAPTURE_VARIANTE=sombre-liste` : thème sombre, vue liste ; `dev` : vue Dev)
+#[test]
+#[ignore]
+fn capture_habillage() {
+    let outdir = PathBuf::from(std::env::var("CAPTURE_DIR").unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()));
+    let variante = std::env::var("CAPTURE_VARIANTE").unwrap_or_default();
+    let walls = PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into())).join(r"Web\Wallpaper");
+    let d = tmpdir("capture-habillage");
+    let noms = ["lac-matin", "lac-foret", "couchant", "dunes", "ruban-nuit", "ruban-feu", "vague-cuivre", "bulles", "fleur-bleue", "fleur-jade", "aurore", "eclipse"];
+    let images = ["ThemeC\\img28.jpg", "ThemeC\\img29.jpg", "ThemeC\\img30.jpg", "ThemeC\\img31.jpg", "ThemeA\\img20.jpg", "ThemeA\\img21.jpg", "ThemeA\\img22.jpg", "ThemeA\\img23.jpg", "ThemeD\\img32.jpg", "ThemeD\\img33.jpg", "ThemeB\\img24.jpg", "ThemeB\\img25.jpg"];
+    for (n, f) in noms.iter().zip(images) {
+        let _ = std::fs::copy(walls.join(f), d.join(format!("{n}.jpg")));
+    }
+    std::fs::create_dir_all(d.join("Archives")).unwrap();
+    std::fs::write(d.join("notes.txt"), b"Fonds a trier\n").unwrap();
+    let fond = socle::theme::fond::Fond {
+        source: socle::theme::fond::Source::Image { chemin: walls.join(r"ThemeC\img29.jpg") },
+        flou: 0.12,
+        voile: 0.08,
+        verre: 0.45,
+        ..Default::default()
+    };
+    let mut apparence = socle::theme::Apparence::default();
+    apparence.fond = Some(fond);
+    apparence.accent = socle::theme::ModeAccent::Appli;
+    let dark = variante.contains("sombre");
+    let s = crate::app::Settings {
+        tabs: vec![d.clone(), dirs::download_dir().unwrap_or_default()],
+        dark,
+        dev: variante.contains("dev"),
+        grid: !variante.contains("liste"),
+        preview: true,
+        pin_groups: vec![crate::places::PinGroup { name: "Projets".into(), paths: vec![PathBuf::from(r"C:\Dev\socle"), PathBuf::from(r"C:\Dev\explorateur")], collapsed: false }],
+        global_index: false,
+        auto_update: false,
+        folder_sizes: false,
+        apparence,
+        ..Default::default()
+    };
+    let sel = d.join("couchant.jpg");
+    let modifie = d.join("lac-matin.jpg");
+    let name = if variante.is_empty() { "final.png".to_string() } else { format!("habillage-{variante}.png") };
+    capture_png(
+        &outdir.join(name),
+        s,
+        1600,
+        1000,
+        move |app, n| {
+            if n == 6 {
+                app.actions.push(crate::app::Action::SelectOnly(sel.clone()));
+            }
+            if n == 8 {
+                // un fichier réécrit par un autre programme : surlignage « modifié »
+                let b = std::fs::read(&modifie).unwrap_or_default();
+                let _ = std::fs::write(&modifie, b);
+            }
+        },
+        |app| app.hab.avec_image() && app.tab().marks.len() > 0 && app.tab().view.len() >= 13,
+    );
+    let _ = std::fs::remove_dir_all(d);
 }

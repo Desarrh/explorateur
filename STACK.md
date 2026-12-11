@@ -1,7 +1,7 @@
 # Explorateur — stack technique (document de référence)
 
 Doc de référence du projet. La présentation publique (en anglais, avec les performances) est dans [README.md](README.md).
-Tout ce qui suit est relevé dans le code de `main` (version 0.5.0). Rapports de relecture (EGM) dans `egm/`,
+Tout ce qui suit est relevé dans le code de `main` (version 0.6.0). Rapports de relecture (EGM) dans `egm/`,
 hors dépôt.
 
 ## 1. But et direction
@@ -23,7 +23,7 @@ hors dépôt.
   marchent, sans index ni vérifications), macOS et Linux, le stockage en ligne (la **synchro de dossiers entre
   PC** passe par Syncthing piloté, voir § 6, pas par un cloud).
 - **Vocabulaire** : vue **Bureau** (navigation de tous les jours) et vue **Dev** (git, diff, commit, activité
-  en direct, passes) se choisissent en haut à droite ; « **recherche globale** » = le réglage `global_index`
+  en direct, passes) se choisissent en haut de la barre latérale ; « **recherche globale** » = le réglage `global_index`
   (index de tous les noms de fichiers, actif par défaut, qui donne aussi l'onglet « Récents ») ; « **Pause** »
   = bouton du flux d'activité de la vue Dev ; E1 / E2 / E3 / T3 = numéros des pistes dans `C:\Dev\QOL.md`
   (E1 rafales d'agent, E2 récents partout, E3 carte de l'espace, T3 aperçu rapide par le lecteur).
@@ -37,7 +37,7 @@ hors dépôt.
 | Fenêtre / entrées | `winit` 0.30.13 + `egui-winit` 0.37.0 (features `clipboard`, `links`), boucle d'événements écrite à la main (pas d'eframe : eframe impose un contexte GPU, et il faut garder la main sur le moment où l'on redessine pour rester à 0 % au repos) |
 | Rendu | CPU : `hdrshot-egui-backend` 0.2.0 (rastériseur egui logiciel, cache par tuiles de 64 px, crate `egui_software_backend`) + `softbuffer` 0.4.8 (présentation GDI). Ordre des pixels `Bgra`. Pourquoi : un contexte OpenGL/DirectX coûte ~150 Mo de mémoire pilote à lui seul. Repli si la crate tierce casse : la forker (petite, sans dépendance lourde), ou revenir à `egui_glow` en acceptant ~150 Mo de plus |
 | Fichiers | `notify` 8.2.2 (suivi live), `trash` 5.4.0 (corbeille + restauration), `open` 5.4.5, `zip` 9.7.3 (deflate), `ignore` 0.4.34 (parcours ripgrep, `.gitignore`), `rayon` 1.12.0, `memchr` 2.8.3 |
-| Socle commun | [`socle`](https://github.com/Desarrh/socle) v0.1.8 (tag git ; pour développer le socle en même temps, renommer `.cargo/config.toml.off` en `config.toml`, qui le remplace par `../socle` — fichier ignoré par git), features `ui images img-svg img-wic settings crash instance update testmode` : thème, icônes vectorielles, composants (champ avec autocomplétion, palette Ctrl+K, aide F1, contrôle segmenté), recherche floue, raccourcis (`keys`), miniatures + cache disque, réglages, journal de plantage, instance unique, mise à jour |
+| Socle commun | [`socle`](https://github.com/Desarrh/socle) v0.2.0 (tag git ; pour développer le socle en même temps, renommer `.cargo/config.toml.off` en `config.toml`, qui le remplace par `../socle` — fichier ignoré par git), features `ui images img-svg img-wic settings crash instance update testmode habillage` : thème, icônes vectorielles, composants (champ avec autocomplétion, palette Ctrl+K, aide F1, contrôle segmenté), recherche floue, raccourcis (`keys`), miniatures + cache disque, réglages, journal de plantage, instance unique, mise à jour |
 | Images | décodeurs du socle (`socle::images` : png, jpeg, gif, webp, bmp, ico, tiff, qoi, tga, dds (BC1-3), hdr, psd/psb, svg, aperçus RAW, + tout ce que WIC sait lire : HEIC, AVIF…) ; pas d'EXR ni de JXL (features `img-exr` / `img-jxl` du socle non activées) ; `image` 0.25.10 reste pour l'icône de fenêtre et les tests |
 | Divers | `crossbeam-channel` 0.5.17, `serde`/`serde_json` 1, `chrono` 0.4.45, `dirs` 7.0.0, `regex` 1.13.2, `bytemuck` 1 |
 | API Windows | `windows-sys` 0.61.2 (FindFirstFileExW, GetDiskFreeSpaceExW, presse-papiers CF_HDROP, registre, ShellExecuteExW « properties », GetAsyncKeyState) et `windows` 0.62, comme le socle (IShellItemImageFactory pour les miniatures, IContextMenu/2/3 + SetWindowSubclass pour le menu natif, GDI) |
@@ -76,6 +76,7 @@ Profil release : `lto = "thin"`, `codegen-units = 4`, `strip = true`. En dev, d�
 | `src/partage.rs` | Envoi par lien : liens (`liens.json`), serveur HTTP/1.1 minimal (page, téléchargement avec reprise `Range`, mot de passe), tunnel Cloudflare rapide (`cloudflared`), processus de fond `--partage` |
 | `src/partage_ui.rs` | Fenêtres « Envoyer par lien » et « Mes liens », QR code (`qrcode`, aussi pour appairer un téléphone Android) |
 | `src/viewer.rs` | Lien avec le lecteur universel (ouvrir, aperçu via `--apercu`, `--formats`, `--convert`) |
+| `src/mesure.rs` | Banc de mesure, mode test seulement (`EXPLORATEUR_MESURE`, `EXPLORATEUR_DEFILER`) : 1re image, dossier affiché, temps par image en défilant (§ 4, Habillage) |
 | `src/tests.rs` | Tests unitaires (`cargo test --release`) + 3 benchmarks et 4 captures sans fenêtre, ignorés par défaut (`bench_affichage` : 10 000 fichiers) ; bancs de l’intégration Windows dans `src/shellwin.rs` (§ 6, explorateur par défaut) |
 
 **Flux de données** : à chaque image, `App::tick()` vide les canaux (chargements de dossiers, événements
@@ -158,6 +159,49 @@ automatique, presse-papiers) et `src/coffre_ui.rs` (fenêtre).
 
 ## 4. Direction artistique
 
+### Habillage (v0.6.0, socle 0.2)
+
+Direction « verre clair » (maquette A), corrigée selon le retour de l'utilisateur : sobre, dense, un seul accent.
+- **Fond** : par défaut le fond d'écran Windows flouté (`identite::EXPLORATEUR`, accent sarcelle `#0F7366` en
+  clair, `#3EC6B5` en sombre) ; image, dossier en diaporama, Spotlight ou uni au choix dans **Apparence**
+  (menu ⋯ ou Ctrl+K). La vue Dev peut avoir son propre fond (`hab.vue("dev")`, case « Fond propre à cette vue »).
+  Réglage `apparence` dans `settings.json`. Cache des fonds : `%LOCALAPPDATA%\Explorateur\fonds\`
+  (`ExplorateurTest` en mode test).
+- **Deux surfaces de verre seulement** : la barre latérale et la zone principale (onglets, barre d'outils,
+  en-tête, liste ou grille, aperçu, barre d'état). Dedans, des aplats nets et des traits fins (séparateurs des
+  panneaux egui). Pas de halo, pas d'ombre, pas de pastille décorative, pas de texte de remplissage.
+- **Hiérarchie** : nom du dossier en gras 17 + nombre d'éléments et taille des fichiers ; onglet actif en
+  gras avec un trait d'accent ; élément actif de la barre latérale en gras avec une barre d'accent ; titres de
+  sections en petites capitales grasses. Segoe UI Bold chargé (`FontOptions { bold: true }`, ~1 Mo).
+- **Barre latérale** : Bureau / Dev en haut (déplacé de la barre d'outils), icônes propres à chaque entrée
+  par défaut de l'accès rapide, disques avec barre d'espace et espace libre.
+- **Grille** : survol en aplat, sélection en aplat + liseré d'accent, étiquette « modifié · 3 s » (couleur
+  live, s'estompe en 8 s) sur la vignette d'un fichier changé sur le disque. Pas d'animation par cellule (un
+  état par fichier vu resterait en mémoire).
+- **Aperçu** : vignette arrondie, nom en gras, type, détails libellé / valeur séparés par des traits fins,
+  boutons « Ouvrir », « Copier le chemin », et « Mettre en fond ici » pour une image (aussi au clic droit et
+  dans Ctrl+K).
+- **Dépôt** : déposer des fichiers copie ou déplace comme avant ; seulement quand la fenêtre **Apparence** est
+  ouverte, une image ou un dossier déposé devient le fond (`Habillage::reglages`).
+- **Mesures** (banc `src/mesure.rs`, exe release lancé caché `--test-hors-ecran`, dossier `C:\Windows\System32`
+  (5 046 éléments), fenêtre 1280 × 800, médianes de 9 lancements pour le démarrage, de 3 pour le reste ;
+  v0.5.0 + banc identique contre v0.6.0, fond d'écran Windows actif) :
+
+  | | v0.5.0 | v0.6.0 |
+  |---|---|---|
+  | 1re image (depuis la création du processus) | 65 ms | 76 ms |
+  | Dossier affiché | 83 ms | 95 ms |
+  | CPU au repos (20 s) | 0 ms | 0 ms |
+  | RAM privée au repos | 29 Mo | 32 Mo |
+  | Défilement liste, temps par image (médiane / p95) | 5,7 / 8,7 ms | 5,2 / 7,1 ms |
+  | Défilement grille (médiane / p95) | 6,0 / 7,9 ms | 5,3 / 7,0 ms |
+  | Exe | 16,9 Mo | 17,8 Mo |
+
+  Le fond arrive sur un thread après la 1re image ; le verre ne ralentit pas le défilement (les panneaux
+  transparents laissent moins de surfaces à peindre à egui). +11 ms au démarrage : police grasse et habillage.
+  Défilement : 300 crans de molette injectés comme événements egui dans l'instance de test, une image par cran.
+
+
 Défini dans le **socle** (`socle::theme` : `palette()`, `apply()`, `taille`, `arrondi`, `dim`) ; polices
 chargées par `socle::theme::install_fonts` (depuis le socle 0.1.3 : **sans** la police emoji ni le gras, −13 Mo de
 RAM ; Segoe UI Symbol gardée) ;
@@ -207,9 +251,9 @@ Le logo (`assets/icon.png`, généré par `assets/make_icon.py`) : dossier crèm
 - Arrondis : widgets 6 ; menus 8 ; fenêtres 10 ; onglets 10 en haut seulement ; cartes de grille et
   palette 12 ; sélecteur Bureau/Dev 9 (conteneur) ; pastilles 10.
 - Espacements globaux : `item_spacing` 8 × 6, `button_padding` 10 × 5.
-- Hauteurs : ligne de liste 28 ; onglet 40 (largeur 150–280) ; boutons d'outils 32 × 32 ; lignes de la vue
+- Hauteurs : ligne de liste 28 ; onglet 34 (largeur 130–260) ; boutons d'outils 32 × 32 ; lignes de la vue
   Dev 34 ; lignes de palette 40. Grille : cellules 156 × 176, écart 12, vignette 112 de haut.
-- Panneaux : latéral 220 (min 170), aperçu 320 (min 220), diff 560 (min 320), activité 260.
+- Panneaux : latéral 228 (min 180), aperçu 300 (min 220), diff 560 (min 320), activité 260.
 - Marges : barre d'outils 12 × 8, latéral 10 × 14, aperçu 16.
 
 ### Icônes et signes
@@ -264,7 +308,7 @@ d'appareil, base, journal `syncthing.log`).
 **Style de code** : commentaires et textes d'UI en français ; modules courts par domaine ; état
 centralisé dans `App` ; actions différées ; pas d'`unwrap` sur les E/S (erreurs → toast rouge dans la barre
 d'état) ; `unsafe` limité aux appels Win32 de `winx.rs`, `fsx.rs`, `index.rs`, `thumbs.rs`, `ops.rs` (espace
-libre), `viewer.rs` (ressource de version), `sysicons.rs` (COM), `shellwin.rs` (COM) et `app.rs` (vidage du presse-papiers) : Win32 et COM
+libre), `viewer.rs` (ressource de version), `mesure.rs` (heure de création du processus), `sysicons.rs` (COM), `shellwin.rs` (COM) et `app.rs` (vidage du presse-papiers) : Win32 et COM
 seulement ; `grep unsafe src` fait foi.
 Panique → `crash.log` avec pile d'appels, signalé au lancement suivant.
 

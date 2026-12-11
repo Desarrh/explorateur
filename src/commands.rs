@@ -67,8 +67,10 @@ impl App {
             c("maj", tr!("Vérifier les mises à jour"), tr!("Outils"), "", Icon::Download),
             c("aide", tr!("Raccourcis clavier"), tr!("Outils"), "F1", Icon::Keyboard),
             c("palette", tr!("Palette de commandes"), tr!("Outils"), "Ctrl+K", Icon::Command),
+            c("fond-ici", tr!("Mettre en fond ici (image sélectionnée)"), tr!("Apparence"), "", Icon::Image).enabled(self.selected_image().is_some()),
         ]
         .into_iter()
+        .chain(self.hab.commandes())
         .chain(socle::i18n::commands())
         .collect()
     }
@@ -78,6 +80,14 @@ impl App {
         if let Some(code) = socle::i18n::run_command(id) {
             self.s.langue = code.into();
             return;
+        }
+        match self.hab.executer(&self.ctx, id) {
+            Some(socle::theme::Retour::OuvrirApparence) => {
+                self.apparence_ouverte = true;
+                return;
+            }
+            Some(socle::theme::Retour::Fait) => return, // (enregistré par `draw` via hab.modifie)
+            None => {}
         }
         let cur: PathBuf = self.tab().path.clone();
         let sel = self.tab().selection();
@@ -185,6 +195,10 @@ impl App {
                 self.show_help = true;
                 return;
             }
+            "fond-ici" => match self.selected_image() {
+                Some(p) => Action::SetBackground(p),
+                None => return,
+            },
             "palette" => return,
             _ => return,
         };

@@ -100,9 +100,8 @@ impl Runner {
             return;
         }
         let Ok(mut buf) = gfx.surface.buffer_mut() else { return };
-        let bg = app.pal.bg;
-        let clear = ((bg.r() as u32) << 16) | ((bg.g() as u32) << 8) | bg.b() as u32;
-        buf.fill(clear);
+        // Fond d'image et panneaux de verre (ou couleur unie), puis egui dessine par-dessus.
+        app.hab.composer(&self.ctx, &mut buf, w.get() as usize, h.get() as usize);
         {
             let px: &mut [[u8; 4]] = bytemuck::cast_slice_mut(&mut buf[..]);
             let mut target = BufferMutRef::new(px, w.get() as usize, h.get() as usize);

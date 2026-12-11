@@ -31,7 +31,7 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
 
 | | |
 |---|---|
-| Executable | ~14 MB, single file |
+| Executable | ~18 MB, single file |
 | Memory, normal use | **~40–45 MB** (30 MB private in the headless 10,000-file benchmark) |
 | Show a 10,000-file folder | ~40–60 ms to the first full frame, 2–4 ms per frame afterwards |
 | Memory with the global search index (~2 M files) | ~160 MB right after the first scan (~80 MB of index) — can be turned off |
@@ -98,6 +98,11 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
   collapsible groups** ("Dev", "Game design"…) and can be dragged from one group to another
 - File icons: the app's vector icons, or the **Windows icons** (loaded in the background, cached per type)
 - Type-ahead, hidden files toggle, cream light theme / navy dark theme
+- **Appearance** (`⋯` menu or <kbd>Ctrl</kbd>+<kbd>K</kbd>): your Windows wallpaper, blurred, behind two glass panes
+  (sidebar and main area) by default; or any image, a folder as a slideshow, Windows Spotlight or a plain color,
+  with blur, dimming, glass and accent settings. The Dev view can have its own background. *Set as background* on
+  any selected image (right-click, preview pane or <kbd>Ctrl</kbd>+<kbd>K</kbd>). The background is prepared on a
+  thread, cached, and costs nothing at rest; scrolling a 5,000-item list stays at ~5 ms per frame
 
 **File operations**
 - Copy / cut / paste compatible with Windows Explorer's clipboard, drag & drop in, **out to the desktop, Discord, browsers…**

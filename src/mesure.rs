@@ -105,13 +105,14 @@ impl Mesure {
                     v.sort_by(|a, b| a.total_cmp(b));
                     let q = |f: f64| v[((v.len() - 1) as f64 * f) as usize];
                     self.ecrire(&format!(
-                        "defil_{}: mediane={:.2} p95={:.2} max={:.2} images={} decalage_max={:.0}",
+                        "defil_{}: mediane={:.2} p95={:.2} max={:.2} images={} decalage_max={:.0} fond_image={}",
                         if grille { "grille" } else { "liste" },
                         q(0.5),
                         q(0.95),
                         v[v.len() - 1],
                         v.len(),
-                        self.decalage
+                        self.decalage,
+                        app.hab.avec_image()
                     ));
                     std::process::exit(0);
                 }

@@ -364,10 +364,21 @@ impl App {
         let p = self.pal;
         egui::Panel::left("side")
             .resizable(true)
-            .default_size(220.0)
-            .min_size(170.0)
-            .frame(Frame::new().fill(p.side).inner_margin(Margin::symmetric(10, 14)))
+            .default_size(228.0)
+            .min_size(180.0)
+            .show_separator_line(false)
+            .frame(Frame::NONE.inner_margin(Margin { left: 10, top: 10, bottom: 10, right: 0 }))
             .show(ui, |ui| {
+                self.verre(ui, ui.max_rect());
+                let inner = ui.max_rect().shrink2(vec2(8.0, 10.0));
+                let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+                let ui = &mut ui;
+                // Bureau / Dev : la vue, tout en haut
+                let mut seg = if self.s.dev { 1 } else { 0 };
+                if socle::ui::segmented(ui, &p, &mut seg, &[(Some(Icon::Grid), tr!("Bureau")), (Some(Icon::Code), "Dev")]) {
+                    self.s.dev = seg == 1;
+                }
+                ui.add_space(4.0);
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     let mut acts = Vec::new();
                     if self.s.dev {
@@ -383,7 +394,7 @@ impl App {
                     let items = self.quick_items();
                     let n = items.len();
                     for (i, it) in items.into_iter().enumerate() {
-                        let icon = if crate::recents::is_recents(&it.path) { Icon::Clock } else { Icon::Folder };
+                        let icon = if crate::recents::is_recents(&it.path) { Icon::Clock } else { quick_icon(&it.name) };
                         let path = it.path.clone();
                         let resp = self.side_item(ui, icon, quick_name(&it.name), &it.path, Some(SideDrag::Quick(i)), &mut acts, |app, ui, acts| {
                             if ui.button(tr!("Retirer de l’accès rapide")).clicked() {
@@ -443,18 +454,16 @@ impl App {
                     self.section(ui, tr!("Disques"), &mut acts, None);
                     for d in self.drives.clone() {
                         self.side_item(ui, Icon::Drive, &d.label, &d.root, None, &mut acts, |_, _, _| {});
+                        // espace occupé : barre fine (rouge au-delà de 90 %) et espace libre en clair
                         let used = 1.0 - d.free as f32 / d.total.max(1) as f32;
-                        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 14.0), Sense::hover());
-                        let bar = Rect::from_min_size(pos2(rect.left() + 10.0, rect.top() + 1.0), vec2(rect.width() - 20.0, 4.0));
+                        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+                        let bar = Rect::from_min_size(pos2(rect.left() + 10.0, rect.top()), vec2(rect.width() - 20.0, 4.0));
                         ui.painter().rect_filled(bar, CornerRadius::same(2), p.soft);
                         let mut fill = bar;
                         fill.set_width(bar.width() * used);
                         ui.painter().rect_filled(fill, CornerRadius::same(2), if used > 0.9 { p.del } else { p.accent });
-                        ui.label(
-                            RichText::new(format!("   {}", tr!("{libre} libres sur {total}", libre = crate::fsx::human_size(d.free), total = crate::fsx::human_size(d.total))))
-                                .size(11.0)
-                                .color(p.muted),
-                        );
+                        let libre = tr!("{libre} libres sur {total}", libre = crate::fsx::human_size(d.free), total = crate::fsx::human_size(d.total));
+                        socle::ui::paint_text_left(ui, Rect::from_min_max(pos2(rect.left(), bar.bottom() + 2.0), rect.max), rect.left() + 10.0, &libre, FontId::proportional(11.5), p.muted, rect.width() - 20.0);
                     }
                     self.actions.extend(acts);
                 });
@@ -471,7 +480,7 @@ impl App {
         if hover_drop {
             ui.painter().rect_filled(rect, CornerRadius::same(5), p.sel_bg);
         }
-        ui.painter().text(pos2(rect.left(), rect.center().y), egui::Align2::LEFT_CENTER, title.to_uppercase(), FontId::proportional(11.0), p.muted);
+        ui.painter().text(pos2(rect.left() + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, title.to_uppercase(), FontId::new(10.5, socle::theme::bold()), p.muted);
         if let Some(SectionKind::Quick) = kind {
             if let Some(d) = resp.dnd_release_payload::<DragPaths>() {
                 let dirs: Vec<PathBuf> = d.0.iter().filter(|x| x.is_dir()).cloned().collect();
@@ -503,7 +512,7 @@ impl App {
         crate::ui::paint_icon(ui, pos2(rect.left() + 7.0, rect.center().y), 12.0, chev, p.muted);
         let name = group_name(&gr.name).to_uppercase();
         let label = if gr.collapsed { format!("{}  ({})", name, gr.paths.len()) } else { name };
-        ui.painter().text(pos2(rect.left() + 17.0, rect.center().y), egui::Align2::LEFT_CENTER, label, FontId::proportional(11.0), p.muted);
+        ui.painter().text(pos2(rect.left() + 17.0, rect.center().y), egui::Align2::LEFT_CENTER, label, FontId::new(10.5, socle::theme::bold()), p.muted);
         if resp.clicked() {
             acts.push(Action::Place(PlaceAction::GroupToggle(g)));
         }
@@ -561,24 +570,24 @@ impl App {
         let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), sense);
         let files_over = r.dnd_hover_payload::<DragPaths>().is_some();
         let side_over = r.dnd_hover_payload::<SideDrag>().is_some();
-        let bg = if on {
-            p.soft
-        } else if files_over {
-            p.sel_bg
-        } else if r.hovered() {
-            p.hover_bg
+        // élément actif : aplat + barre d'accent à gauche ; survol en fondu bref
+        if files_over {
+            ui.painter().rect_filled(rect, CornerRadius::same(6), p.sel_bg);
         } else {
-            Color32::TRANSPARENT
-        };
-        ui.painter().rect_filled(rect, CornerRadius::same(7), bg);
+            socle::theme::anim::fond(ui, rect, &r, on, p.hover_bg, p.soft, CornerRadius::same(6));
+        }
+        if on {
+            ui.painter().rect_filled(Rect::from_min_size(pos2(rect.left(), rect.top() + 7.0), vec2(3.0, rect.height() - 14.0)), CornerRadius::same(2), p.accent);
+        }
         if side_over {
             // trait d'insertion
             let y = if drop_after(ui, &r) { rect.bottom() } else { rect.top() };
             ui.painter().line_segment([pos2(rect.left() + 4.0, y), pos2(rect.right() - 4.0, y)], egui::Stroke::new(2.0, p.accent));
         }
         let color = self.color_of(path);
-        crate::ui::paint_icon(ui, pos2(rect.left() + 18.0, rect.center().y), 16.0, icon, color.unwrap_or(p.accent));
-        socle::ui::paint_text_left(ui, rect, rect.left() + 34.0, name, FontId::proportional(13.5), color.unwrap_or(p.text), rect.width() - 40.0);
+        crate::ui::paint_icon(ui, pos2(rect.left() + 18.0, rect.center().y), 16.0, icon, color.unwrap_or(if on { p.accent } else { p.muted }));
+        let font = if on { FontId::new(13.5, socle::theme::bold()) } else { FontId::proportional(13.5) };
+        socle::ui::paint_text_left(ui, rect, rect.left() + 34.0, name, font, color.unwrap_or(p.text), rect.width() - 40.0);
         if r.clicked() {
             acts.push(Action::Navigate(path.clone()));
         }
@@ -611,6 +620,20 @@ impl App {
             }
         });
         r
+    }
+}
+
+/// Icône d'une entrée par défaut de l'accès rapide (clé française enregistrée), dossier sinon.
+fn quick_icon(name: &str) -> Icon {
+    match name {
+        "Bureau" => Icon::Panel,
+        "Documents" => Icon::TextFile,
+        "Téléchargements" => Icon::Download,
+        "Images" => Icon::Image,
+        "Musique" => Icon::Audio,
+        "Vidéos" => Icon::Video,
+        "Dossier perso" => Icon::Home,
+        _ => Icon::Folder,
     }
 }
 

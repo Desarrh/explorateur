@@ -654,3 +654,8 @@ Windows Hello n’est pas configuré sur ce PC (Paramètres > Comptes > Options 
 Windows Hello n’est pas disponible sur ce PC : il est désactivé pour ce coffre, le mot de passe l’ouvre. = Windows Hello isn't available on this PC, so it was turned off for this vault. Your password unlocks it.
 Windows Hello n’est pas disponible sur ce PC : utilise le mot de passe. = Windows Hello isn't available on this PC. Use your password instead.
 fichier = file
+Fond changé (Apparence pour le régler) = Background changed (adjust it in Appearance)
+Mettre en fond ici = Set as background
+Mettre en fond ici (image sélectionnée) = Set the selected image as background
+Cette image devient le fond de l’Explorateur (réglages dans Apparence) = Use this image as Explorateur's background (adjust it in Appearance)
+Résultats dans {dossier} = Results in {dossier}

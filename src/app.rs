@@ -77,7 +77,8 @@ pub struct Settings {
     pub sync: bool,
     /// Invitations ouvertes (pour accepter qui les utilise).
     pub sync_invites: Vec<crate::synchro::OpenInvite>,
-
+    /// Habillage (socle 0.2) : fond d'image, verre, accent, animations.
+    pub apparence: socle::theme::Apparence,
 }
 
 impl Default for Settings {
@@ -114,7 +115,7 @@ impl Default for Settings {
             last_update_check: 0,
             sync: false,
             sync_invites: vec![],
-
+            apparence: Default::default(),
         }
     }
 }
@@ -327,6 +328,8 @@ pub enum Action {
     Open(PathBuf),
     /// Ouvre la fenêtre du coffre (un fichier `.coffre` précis, sinon celui par défaut).
     Coffre(Option<PathBuf>),
+    /// « Mettre en fond ici » : cette image devient le fond de la vue (ou de l'appli).
+    SetBackground(PathBuf),
     Select { path: PathBuf, ctrl: bool, shift: bool },
     SelectOnly(PathBuf),
     ClearSel,
@@ -551,6 +554,10 @@ pub struct App {
     pub coffre: crate::coffre_ui::CoffreUi,
     /// Fenêtre principale (Windows Hello s'y rattache), 0 sans fenêtre.
     pub hwnd: isize,
+    /// Habillage : fond, verre, palette adaptée au fond (la palette `pal` en est tirée à chaque image).
+    pub hab: socle::theme::Habillage,
+    /// Fenêtre « Apparence » ouverte (le dépôt d'une image y règle le fond au lieu de copier).
+    pub apparence_ouverte: bool,
 }
 
 /// Nom de l'app pour le socle (dossiers %APPDATA% / %LOCALAPPDATA%, tube, mutex).
@@ -606,9 +613,12 @@ impl App {
         let (ftx, frx) = unbounded();
         let (dtx, drx) = unbounded();
         // Socle ≥ 0.1.3 : ni gras ni emoji par défaut (−13 Mo), Segoe UI Symbol gardé.
-        theme::install_fonts(&ctx);
-        let pal = theme::palette(s.dark);
-        theme::apply(&ctx, &pal);
+        // Gras réel (Segoe UI Bold, ~1 Mo) : titres et élément actif. Pas d'emoji.
+        theme::install_fonts_with(&ctx, theme::FontOptions { bold: true, ..Default::default() });
+        // Habillage : applique le thème ; rien n'est lu sur disque ici (le fond arrive sur un thread).
+        let mut hab = theme::Habillage::new(&ctx, theme::identite::EXPLORATEUR, s.apparence.clone(), s.dark);
+        hab.set_dossier_cache(app_name()); // (mode test : cache d'« ExplorateurTest »)
+        let pal = *hab.palette();
         ctx.all_styles_mut(|st| {
             st.spacing.item_spacing = egui::vec2(8.0, 6.0);
             st.spacing.button_padding = egui::vec2(10.0, 5.0);
@@ -697,6 +707,8 @@ impl App {
             share: Default::default(),
             coffre: Default::default(),
             hwnd: 0,
+            hab,
+            apparence_ouverte: false,
             watch_ok: watcher.is_some(),
             s,
             pal,
@@ -826,6 +838,9 @@ impl App {
         self.s.tabs = self.tabs.iter().map(|t| t.path.clone()).collect();
         self.s.active = self.active;
         self.s.palette_recent = self.palette.recent.clone();
+        if self.hab.modifie() {
+            self.s.apparence = self.hab.apparence.clone();
+        }
         &self.s
     }
 
@@ -897,10 +912,20 @@ impl App {
         &mut self.tabs[self.active]
     }
 
+    /// L'unique élément sélectionné, si c'est une image qui peut servir de fond.
+    pub fn selected_image(&self) -> Option<PathBuf> {
+        let sel = self.tab().selection();
+        match sel.as_slice() {
+            // (aucun accès disque : appelé à chaque image quand Ctrl+K est ouvert)
+            [p] if !crate::coffre::est_coffre(p) && socle::images::is_supported(p) && self.tab().source().iter().any(|e| &e.path == p && !e.is_dir) => Some(p.clone()),
+            _ => None,
+        }
+    }
+
     pub fn set_dark(&mut self, dark: bool) {
         self.s.dark = dark;
-        self.pal = theme::palette(dark);
-        theme::apply(&self.ctx, &self.pal);
+        self.hab.set_sombre(&self.ctx, dark);
+        self.pal = *self.hab.palette();
     }
 
     pub fn toast(&mut self, msg: impl Into<String>, err: bool) {
@@ -1797,8 +1822,12 @@ impl App {
         }
         // Fichiers déposés depuis une autre appli : comme Windows, Maj = déplacer, Ctrl = copier, sinon
         // déplacer sur le même disque et copier ailleurs (issue #1).
-        let dropped: Vec<PathBuf> =
-            self.ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        // (fenêtre « Apparence » ouverte : le dépôt d'une image règle le fond, voir Habillage::reglages)
+        let dropped: Vec<PathBuf> = if self.apparence_ouverte {
+            Vec::new()
+        } else {
+            self.ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect())
+        };
         // (on ignore ce qui vient du dossier courant : c'est un glisser-sortir revenu dans la fenêtre)
         let dst = self.tab().path.clone();
         let dropped: Vec<PathBuf> = dropped.into_iter().filter(|p| p.parent() != Some(dst.as_path())).collect();
@@ -2140,6 +2169,10 @@ impl App {
                 }
             }
             Action::Coffre(p) => self.coffre_montrer(p),
+            Action::SetBackground(p) => {
+                self.hab.utiliser(&self.ctx, p);
+                self.toast(tr!("Fond changé (Apparence pour le régler)"), false);
+            }
             Action::Open(p) => {
                 let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
                 if crate::coffre::est_coffre(&p) {
