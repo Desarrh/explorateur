@@ -33,7 +33,9 @@ pub struct Settings {
     /// Coffre : fermeture après N minutes sans activité, raccourci ("" = aucun).
     pub coffre_minutes: u32,
     pub coffre_raccourci: String,
-    pub dark: bool,
+    /// Ancien réglage soleil / lune : lu une fois puis converti en `apparence.theme`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dark: Option<bool>,
     pub dev: bool,
     pub grid: bool,
     /// Vue « Carte de l'espace » (E3) à la place de la liste / grille.
@@ -87,7 +89,7 @@ impl Default for Settings {
             langue: String::new(),
             coffre_minutes: 5,
             coffre_raccourci: "Ctrl+Maj+L".into(),
-            dark: false,
+            dark: None,
             dev: false,
             grid: false,
             space_map: false,
@@ -616,7 +618,14 @@ impl App {
         // Gras réel (Segoe UI Bold, ~1 Mo) : titres et élément actif. Pas d'emoji.
         theme::install_fonts_with(&ctx, theme::FontOptions { bold: true, ..Default::default() });
         // Habillage : applique le thème ; rien n'est lu sur disque ici (le fond arrive sur un thread).
-        let mut hab = theme::Habillage::new(&ctx, theme::identite::EXPLORATEUR, s.apparence.clone(), s.dark);
+        // (thème décidé par l'habillage : Sombre / Clair / Comme Windows, suivi en direct)
+        let mut hab = theme::Habillage::new(&ctx, theme::identite::EXPLORATEUR, s.apparence.clone(), false);
+        if let Some(d) = s.dark.take() {
+            if s.apparence.theme.is_none() {
+                hab.set_mode_theme(&ctx, if d { theme::ModeTheme::Sombre } else { theme::ModeTheme::Clair });
+                s.apparence = hab.apparence.clone();
+            }
+        }
         hab.set_dossier_cache(app_name()); // (mode test : cache d'« ExplorateurTest »)
         let pal = *hab.palette();
         ctx.all_styles_mut(|st| {
@@ -922,9 +931,10 @@ impl App {
         }
     }
 
-    pub fn set_dark(&mut self, dark: bool) {
-        self.s.dark = dark;
-        self.hab.set_sombre(&self.ctx, dark);
+    /// Bouton soleil / lune et Ctrl+K « Thème clair / sombre » : raccourci vers Clair ↔ Sombre.
+    pub fn toggle_theme(&mut self) {
+        let m = if self.hab.sombre() { theme::ModeTheme::Clair } else { theme::ModeTheme::Sombre };
+        self.hab.set_mode_theme(&self.ctx, m);
         self.pal = *self.hab.palette();
     }
 

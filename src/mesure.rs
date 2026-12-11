@@ -39,7 +39,8 @@ impl Mesure {
         s.global_index = false;
         s.folder_sizes = false;
         s.auto_update = false;
-        s.dark = false;
+        s.dark = None;
+        s.apparence.theme = Some(socle::theme::ModeTheme::Clair);
         s.dev = false;
         s.space_map = false;
         s.preview = true;

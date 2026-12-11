@@ -50,7 +50,7 @@ impl App {
             c("volet-apercu", tr!("Volet d’aperçu"), tr!("Vue"), "", Icon::Panel),
             c("caches", tr!("Fichiers cachés"), tr!("Vue"), "Ctrl+H", Icon::Eye),
             c("tailles", tr!("Taille des dossiers"), tr!("Vue"), "", Icon::Chart),
-            c("theme", if self.s.dark { tr!("Thème clair") } else { tr!("Thème sombre") }, tr!("Vue"), "", if self.s.dark { Icon::Sun } else { Icon::Moon }),
+            c("theme", if self.hab.sombre() { tr!("Thème clair") } else { tr!("Thème sombre") }, tr!("Vue"), "", if self.hab.sombre() { Icon::Sun } else { Icon::Moon }),
             c("mode", if self.s.dev { tr!("Vue Bureau") } else { tr!("Vue Dev (git, diff, activité)") }, tr!("Vue"), "Ctrl+Maj+D", Icon::Code),
             // Outils
             c("terminal", tr!("Ouvrir un terminal ici"), tr!("Outils"), "", Icon::Terminal),
@@ -167,8 +167,7 @@ impl App {
                 return;
             }
             "theme" => {
-                let d = !self.s.dark;
-                self.set_dark(d);
+                self.toggle_theme();
                 return;
             }
             "mode" => {

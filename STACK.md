@@ -37,7 +37,7 @@ hors dépôt.
 | Fenêtre / entrées | `winit` 0.30.13 + `egui-winit` 0.37.0 (features `clipboard`, `links`), boucle d'événements écrite à la main (pas d'eframe : eframe impose un contexte GPU, et il faut garder la main sur le moment où l'on redessine pour rester à 0 % au repos) |
 | Rendu | CPU : `hdrshot-egui-backend` 0.2.0 (rastériseur egui logiciel, cache par tuiles de 64 px, crate `egui_software_backend`) + `softbuffer` 0.4.8 (présentation GDI). Ordre des pixels `Bgra`. Pourquoi : un contexte OpenGL/DirectX coûte ~150 Mo de mémoire pilote à lui seul. Repli si la crate tierce casse : la forker (petite, sans dépendance lourde), ou revenir à `egui_glow` en acceptant ~150 Mo de plus |
 | Fichiers | `notify` 8.2.2 (suivi live), `trash` 5.4.0 (corbeille + restauration), `open` 5.4.5, `zip` 9.7.3 (deflate), `ignore` 0.4.34 (parcours ripgrep, `.gitignore`), `rayon` 1.12.0, `memchr` 2.8.3 |
-| Socle commun | [`socle`](https://github.com/Desarrh/socle) v0.2.0 (tag git ; pour développer le socle en même temps, renommer `.cargo/config.toml.off` en `config.toml`, qui le remplace par `../socle` — fichier ignoré par git), features `ui images img-svg img-wic settings crash instance update testmode habillage` : thème, icônes vectorielles, composants (champ avec autocomplétion, palette Ctrl+K, aide F1, contrôle segmenté), recherche floue, raccourcis (`keys`), miniatures + cache disque, réglages, journal de plantage, instance unique, mise à jour |
+| Socle commun | [`socle`](https://github.com/Desarrh/socle) v0.2.1 (tag git ; pour développer le socle en même temps, renommer `.cargo/config.toml.off` en `config.toml`, qui le remplace par `../socle` — fichier ignoré par git), features `ui images img-svg img-wic settings crash instance update testmode habillage` : thème, icônes vectorielles, composants (champ avec autocomplétion, palette Ctrl+K, aide F1, contrôle segmenté), recherche floue, raccourcis (`keys`), miniatures + cache disque, réglages, journal de plantage, instance unique, mise à jour |
 | Images | décodeurs du socle (`socle::images` : png, jpeg, gif, webp, bmp, ico, tiff, qoi, tga, dds (BC1-3), hdr, psd/psb, svg, aperçus RAW, + tout ce que WIC sait lire : HEIC, AVIF…) ; pas d'EXR ni de JXL (features `img-exr` / `img-jxl` du socle non activées) ; `image` 0.25.10 reste pour l'icône de fenêtre et les tests |
 | Divers | `crossbeam-channel` 0.5.17, `serde`/`serde_json` 1, `chrono` 0.4.45, `dirs` 7.0.0, `regex` 1.13.2, `bytemuck` 1 |
 | API Windows | `windows-sys` 0.61.2 (FindFirstFileExW, GetDiskFreeSpaceExW, presse-papiers CF_HDROP, registre, ShellExecuteExW « properties », GetAsyncKeyState) et `windows` 0.62, comme le socle (IShellItemImageFactory pour les miniatures, IContextMenu/2/3 + SetWindowSubclass pour le menu natif, GDI) |
@@ -159,28 +159,36 @@ automatique, presse-papiers) et `src/coffre_ui.rs` (fenêtre).
 
 ## 4. Direction artistique
 
-### Habillage (v0.6.0, socle 0.2)
+### Habillage (v0.6.0, socle 0.2 ; v0.6.1, socle 0.2.1)
 
-Direction « verre clair » (maquette A), corrigée selon le retour de l'utilisateur : sobre, dense, un seul accent.
+Direction « verre clair » : la maquette A (`C:\Dev\maquettes\explorateur\explorateur-a-verre.png`, code
+`explorateur_verre` dans `socle/examples/maquettes.rs`) est la **référence visuelle stricte** depuis la v0.6.1 ;
+sans halo ni ombre colorée.
+- **Thème** (v0.6.1) : Sombre / Clair / Comme Windows dans Apparence et Ctrl+K (`hab.reglages`,
+  `hab.commandes`, `hab.executer`) ; l'habillage décide (`hab.sombre()`), « Comme Windows » suit Windows en
+  direct. Le bouton soleil / lune bascule Clair ↔ Sombre (`set_mode_theme`). L'ancien réglage `dark` est lu une
+  fois, converti en `apparence.theme`, puis n'est plus écrit.
 - **Fond** : par défaut le fond d'écran Windows flouté (`identite::EXPLORATEUR`, accent sarcelle `#0F7366` en
   clair, `#3EC6B5` en sombre) ; image, dossier en diaporama, Spotlight ou uni au choix dans **Apparence**
   (menu ⋯ ou Ctrl+K). La vue Dev peut avoir son propre fond (`hab.vue("dev")`, case « Fond propre à cette vue »).
   Réglage `apparence` dans `settings.json`. Cache des fonds : `%LOCALAPPDATA%\Explorateur\fonds\`
   (`ExplorateurTest` en mode test).
-- **Deux surfaces de verre seulement** : la barre latérale et la zone principale (onglets, barre d'outils,
-  en-tête, liste ou grille, aperçu, barre d'état). Dedans, des aplats nets et des traits fins (séparateurs des
-  panneaux egui). Pas de halo, pas d'ombre, pas de pastille décorative, pas de texte de remplissage.
-- **Hiérarchie** : nom du dossier en gras 17 + nombre d'éléments et taille des fichiers ; onglet actif en
-  gras avec un trait d'accent ; élément actif de la barre latérale en gras avec une barre d'accent ; titres de
-  sections en petites capitales grasses. Segoe UI Bold chargé (`FontOptions { bold: true }`, ~1 Mo).
+- **Blocs flottants séparés** (v0.6.1), le fond visible entre eux (marge 14, écart 10) : barre latérale,
+  onglets en pastilles de verre, barre d'adresse, contenu (en-tête, liste ou grille, barre d'état), aperçu.
+  Dedans, des aplats nets et des traits fins. Pas de halo, pas d'ombre colorée, pas de texte de remplissage.
+- **Hiérarchie** : nom de l'appli en tête de la barre latérale ; gros titre du dossier (gras 21) + nombre
+  d'éléments et taille des fichiers ; onglet actif plus clair et en gras ; dossier courant en pastille
+  d'accent dans la barre d'adresse ; élément actif de la barre latérale en gras avec une barre d'accent ; titres
+  de sections en petites capitales grasses. Segoe UI Bold chargé (`FontOptions { bold: true }`, ~1 Mo).
 - **Barre latérale** : Bureau / Dev en haut (déplacé de la barre d'outils), icônes propres à chaque entrée
   par défaut de l'accès rapide, disques avec barre d'espace et espace libre.
-- **Grille** : survol en aplat, sélection en aplat + liseré d'accent, étiquette « modifié · 3 s » (couleur
+- **Grille** : grandes vignettes (colonnes d'au moins 180 px étirées, photo rognée au cadre), survol en aplat,
+  sélection en aplat + liseré d'accent 2 px, étiquette « modifié · 3 s » (couleur
   live, s'estompe en 8 s) sur la vignette d'un fichier changé sur le disque. Pas d'animation par cellule (un
   état par fichier vu resterait en mémoire).
-- **Aperçu** : vignette arrondie, nom en gras, type, détails libellé / valeur séparés par des traits fins,
-  boutons « Ouvrir », « Copier le chemin », et « Mettre en fond ici » pour une image (aussi au clic droit et
-  dans Ctrl+K).
+- **Aperçu** : sa propre carte ; grande vignette arrondie, nom en gras, type, détails libellé / valeur séparés
+  par des traits fins ; gros bouton d'accent « Mettre en fond ici » pour une image (« Ouvrir » sinon), puis
+  « Ouvrir » et « Copier le chemin » côte à côte (« Mettre en fond ici » aussi au clic droit et dans Ctrl+K).
 - **Dépôt** : déposer des fichiers copie ou déplace comme avant ; seulement quand la fenêtre **Apparence** est
   ouverte, une image ou un dossier déposé devient le fond (`Habillage::reglages`).
 - **Mesures** (banc `src/mesure.rs`, exe release lancé caché `--test-hors-ecran`, dossier `C:\Windows\System32`
@@ -196,6 +204,22 @@ Direction « verre clair » (maquette A), corrigée selon le retour de l'utilisa
   | Défilement liste, temps par image (médiane / p95) | 5,7 / 8,7 ms | 5,2 / 7,1 ms |
   | Défilement grille (médiane / p95) | 6,0 / 7,9 ms | 5,3 / 7,0 ms |
   | Exe | 16,9 Mo | 17,8 Mo |
+
+  v0.6.1 (blocs flottants, thème Sombre / Clair / Comme Windows), même banc, v0.6.0 remesurée le même jour
+  (démarrage : 8 lancements alternés de chaque exe ; le reste : médiane de 3) :
+
+  | | v0.6.0 | v0.6.1 |
+  |---|---|---|
+  | 1re image | 55 ms | 54 ms |
+  | Dossier affiché | 70 ms | 68 ms |
+  | CPU au repos (20 s) | 0 ms | 0 ms |
+  | RAM privée au repos | 32 Mo | 32 Mo |
+  | Défilement liste (médiane / p95) | 4,1 / 5,5 ms | 4,0 / 5,0 ms |
+  | Défilement grille (médiane / p95) | 4,1 / 5,7 ms | 5,0 / 7,8 ms |
+  | Exe | 17,8 Mo | 17,9 Mo |
+
+  Grille : +1 ms par image (cinq zones de verre au lieu de deux, vignettes plus grandes), toujours loin des
+  16 ms d'une image à 60 Hz.
 
   Le fond arrive sur un thread après la 1re image ; le verre ne ralentit pas le défilement (les panneaux
   transparents laissent moins de surfaces à peindre à egui). +11 ms au démarrage : police grasse et habillage.

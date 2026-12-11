@@ -482,13 +482,16 @@ pub fn capture_png(
     let mut buf = vec![0u32; w * h];
     let mut renderer = EguiSoftwareRender::new(ColorFieldOrder::Bgra);
     let ctx = egui::Context::default();
+    // CAPTURE_PPP=1.25 : même échelle que les maquettes (1600 × 1000 pixels = 1280 × 800 points)
+    let ppp: f32 = std::env::var("CAPTURE_PPP").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
+    ctx.set_zoom_factor(ppp);
     let mut app = crate::app::App::new(&ctx, s);
     let t0 = std::time::Instant::now();
     let mut n = 0u32;
     loop {
         prepare(&mut app, n);
         let raw = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32))),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32) / ppp)),
             // événements egui préparés par le test (jamais d'entrée simulée au niveau du système)
             events: std::mem::take(&mut *CAPTURE_EVENTS.lock().unwrap()),
             ..Default::default()
@@ -528,7 +531,7 @@ fn capture_passes() {
     git_t(&d, &["commit", "-q", "-m", "init"]);
     let root = PathBuf::from(git_t(&d, &["rev-parse", "--show-toplevel"]).trim().replace('/', "\\"));
     for dark in [false, true] {
-        let s = crate::app::Settings { tabs: vec![d.clone()], dev: true, dark, global_index: false, auto_update: false, folder_sizes: false, ..Default::default() };
+        let s = crate::app::Settings { tabs: vec![d.clone()], dev: true, dark: Some(dark), global_index: false, auto_update: false, folder_sizes: false, ..Default::default() };
         let r2 = root.clone();
         let d2 = d.clone();
         let mut stage = 0;
@@ -757,7 +760,7 @@ fn capture_carte() {
         std::fs::write(&p, vec![0u8; n]).unwrap();
     }
     for dark in [false, true] {
-        let s = crate::app::Settings { tabs: vec![d.clone()], space_map: true, dark, preview: false, global_index: false, auto_update: false, ..Default::default() };
+        let s = crate::app::Settings { tabs: vec![d.clone()], space_map: true, dark: Some(dark), preview: false, global_index: false, auto_update: false, ..Default::default() };
         capture_png(
             &outdir.join(format!("carte-{}.png", if dark { "sombre" } else { "clair" })),
             s,
@@ -1172,7 +1175,7 @@ fn capture_places() {
         colors.insert(crate::places::color_key(&d.join("budget.xlsx")), 3u8);
         let s = crate::app::Settings {
             tabs: vec![d.clone()],
-            dark,
+            dark: Some(dark),
             windows_icons: icons,
             preview: false,
             colors,
@@ -1749,21 +1752,27 @@ fn coffre_valeur_d_une_ligne() {
 
 /// Capture de l'habillage (fond d'image, verre) : grille d'images, aperçu, un fichier modifié en direct.
 /// `CAPTURE_DIR=<dossier> cargo test --release capture_habillage -- --ignored`
-/// (`CAPTURE_VARIANTE=sombre-liste` : thème sombre, vue liste ; `dev` : vue Dev)
+/// (`CAPTURE_VARIANTE=sombre` / `clair` : final-sombre.png / final-clair.png ; `sombre-liste` : vue liste ; `dev` : vue Dev)
 #[test]
 #[ignore]
 fn capture_habillage() {
     let outdir = PathBuf::from(std::env::var("CAPTURE_DIR").unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()));
     let variante = std::env::var("CAPTURE_VARIANTE").unwrap_or_default();
     let walls = PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into())).join(r"Web\Wallpaper");
-    let d = tmpdir("capture-habillage");
+    // même cadrage que la maquette A : dossier « Fonds d'écran » de 12 images triées par date
+    let racine = tmpdir("capture-habillage");
+    let d = racine.join("Fonds d'écran");
+    std::fs::create_dir_all(&d).unwrap();
     let noms = ["lac-matin", "lac-foret", "couchant", "dunes", "ruban-nuit", "ruban-feu", "vague-cuivre", "bulles", "fleur-bleue", "fleur-jade", "aurore", "eclipse"];
     let images = ["ThemeC\\img28.jpg", "ThemeC\\img29.jpg", "ThemeC\\img30.jpg", "ThemeC\\img31.jpg", "ThemeA\\img20.jpg", "ThemeA\\img21.jpg", "ThemeA\\img22.jpg", "ThemeA\\img23.jpg", "ThemeD\\img32.jpg", "ThemeD\\img33.jpg", "ThemeB\\img24.jpg", "ThemeB\\img25.jpg"];
-    for (n, f) in noms.iter().zip(images) {
-        let _ = std::fs::copy(walls.join(f), d.join(format!("{n}.jpg")));
+    let t0 = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    for (i, (n, f)) in noms.iter().zip(images).enumerate() {
+        let dst = d.join(format!("{n}.jpg"));
+        let _ = std::fs::copy(walls.join(f), &dst);
+        if let Ok(fh) = std::fs::File::options().write(true).open(&dst) {
+            let _ = fh.set_modified(t0 - std::time::Duration::from_secs(60 * i as u64));
+        }
     }
-    std::fs::create_dir_all(d.join("Archives")).unwrap();
-    std::fs::write(d.join("notes.txt"), b"Fonds a trier\n").unwrap();
     let fond = socle::theme::fond::Fond {
         source: socle::theme::fond::Source::Image { chemin: walls.join(r"ThemeC\img29.jpg") },
         flou: 0.12,
@@ -1776,8 +1785,10 @@ fn capture_habillage() {
     apparence.accent = socle::theme::ModeAccent::Appli;
     let dark = variante.contains("sombre");
     let s = crate::app::Settings {
-        tabs: vec![d.clone(), dirs::download_dir().unwrap_or_default()],
-        dark,
+        tabs: vec![d.clone(), dirs::download_dir().unwrap_or_default(), PathBuf::from(r"C:\Dev\socle")],
+        sort: crate::app::Sort::Modified,
+        asc: false,
+        dark: Some(dark),
         dev: variante.contains("dev"),
         grid: !variante.contains("liste"),
         preview: true,
@@ -1790,7 +1801,11 @@ fn capture_habillage() {
     };
     let sel = d.join("couchant.jpg");
     let modifie = d.join("lac-matin.jpg");
-    let name = if variante.is_empty() { "final.png".to_string() } else { format!("habillage-{variante}.png") };
+    let name = match variante.as_str() {
+        "" => "final.png".to_string(),
+        "sombre" | "clair" => format!("final-{variante}.png"),
+        v => format!("habillage-{v}.png"),
+    };
     capture_png(
         &outdir.join(name),
         s,
@@ -1806,7 +1821,18 @@ fn capture_habillage() {
                 let _ = std::fs::write(&modifie, b);
             }
         },
-        |app| app.hab.avec_image() && app.tab().marks.len() > 0 && app.tab().view.len() >= 13,
+        |app| app.hab.avec_image() && app.tab().marks.len() > 0 && app.tab().view.len() >= 12,
     );
-    let _ = std::fs::remove_dir_all(d);
+    let _ = std::fs::remove_dir_all(racine);
+}
+
+/// Ancien réglage soleil / lune : relu une fois (converti en `apparence.theme` par `App::new`),
+/// puis plus jamais écrit.
+#[test]
+fn ancien_theme_relu_puis_oublie() {
+    let s: crate::app::Settings = serde_json::from_str(r#"{"dark":true}"#).unwrap();
+    assert_eq!(s.dark, Some(true));
+    assert!(s.apparence.theme.is_none());
+    let neuf = crate::app::Settings::default();
+    assert!(!serde_json::to_string(&neuf).unwrap().contains("\"dark\""));
 }

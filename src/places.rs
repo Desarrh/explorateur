@@ -102,7 +102,7 @@ impl App {
         if self.s.colors.is_empty() {
             return None;
         }
-        self.s.colors.get(&color_key(p)).and_then(|&i| file_color(self.s.dark, i))
+        self.s.colors.get(&color_key(p)).and_then(|&i| file_color(self.hab.sombre(), i))
     }
 
     /// Fichiers ou dossiers renommés / déplacés par l'explorateur : couleurs, épingles et accès
@@ -308,7 +308,7 @@ impl App {
     pub fn color_menu(&self, ui: &mut Ui, paths: &[PathBuf], acts: &mut Vec<Action>) {
         ui.menu_button(tr!("Couleur"), |ui| {
             for (i, name) in COLOR_NAMES.iter().enumerate() {
-                let c = file_color(self.s.dark, i as u8 + 1).unwrap_or(self.pal.text);
+                let c = file_color(self.hab.sombre(), i as u8 + 1).unwrap_or(self.pal.text);
                 if ui.button(RichText::new(format!("●  {}", tr!(name))).color(c)).clicked() {
                     acts.push(Action::Place(PlaceAction::SetColor(paths.to_vec(), i as u8 + 1)));
                     ui.close();
@@ -364,15 +364,24 @@ impl App {
         let p = self.pal;
         egui::Panel::left("side")
             .resizable(true)
-            .default_size(228.0)
-            .min_size(180.0)
+            .default_size(260.0)
+            .min_size(200.0)
             .show_separator_line(false)
-            .frame(Frame::NONE.inner_margin(Margin { left: 10, top: 10, bottom: 10, right: 0 }))
+            .frame(Frame::NONE.inner_margin(Margin { left: 14, top: 14, bottom: 14, right: 14 }))
             .show(ui, |ui| {
-                self.verre(ui, ui.max_rect());
-                let inner = ui.max_rect().shrink2(vec2(8.0, 10.0));
+                ui.expand_to_include_rect(ui.max_rect()); // (sinon le panneau rétrécit à son contenu)
+                self.verre_r(ui, ui.max_rect(), 16.0);
+                ui.spacing_mut().item_spacing.y = 1.0;
+                let inner = ui.max_rect().shrink2(vec2(10.0, 14.0));
                 let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(inner));
                 let ui = &mut ui;
+                // nom de l'appli (carré d'accent + titre), comme la maquette
+                let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+                let tile = Rect::from_min_size(pos2(head.left() + 6.0, head.top() + 1.0), vec2(30.0, 30.0));
+                ui.painter().rect_filled(tile, CornerRadius::same(8), p.accent);
+                crate::ui::paint_icon(ui, tile.center(), 17.0, Icon::Folder, p.on_accent);
+                ui.painter().text(pos2(tile.right() + 10.0, tile.center().y), egui::Align2::LEFT_CENTER, "Explorateur", FontId::new(16.0, socle::theme::bold()), p.text);
+                ui.add_space(8.0);
                 // Bureau / Dev : la vue, tout en haut
                 let mut seg = if self.s.dev { 1 } else { 0 };
                 if socle::ui::segmented(ui, &p, &mut seg, &[(Some(Icon::Grid), tr!("Bureau")), (Some(Icon::Code), "Dev")]) {
@@ -567,14 +576,14 @@ impl App {
         let cur = &self.tab().path;
         let on = cur == path;
         let sense = if drag.is_some() { Sense::click_and_drag() } else { Sense::click() };
-        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), sense);
+        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), sense);
         let files_over = r.dnd_hover_payload::<DragPaths>().is_some();
         let side_over = r.dnd_hover_payload::<SideDrag>().is_some();
         // élément actif : aplat + barre d'accent à gauche ; survol en fondu bref
         if files_over {
             ui.painter().rect_filled(rect, CornerRadius::same(6), p.sel_bg);
         } else {
-            socle::theme::anim::fond(ui, rect, &r, on, p.hover_bg, p.soft, CornerRadius::same(6));
+            socle::theme::anim::fond(ui, rect, &r, on, p.hover_bg, p.sel_bg, CornerRadius::same(9));
         }
         if on {
             ui.painter().rect_filled(Rect::from_min_size(pos2(rect.left(), rect.top() + 7.0), vec2(3.0, rect.height() - 14.0)), CornerRadius::same(2), p.accent);
@@ -585,9 +594,9 @@ impl App {
             ui.painter().line_segment([pos2(rect.left() + 4.0, y), pos2(rect.right() - 4.0, y)], egui::Stroke::new(2.0, p.accent));
         }
         let color = self.color_of(path);
-        crate::ui::paint_icon(ui, pos2(rect.left() + 18.0, rect.center().y), 16.0, icon, color.unwrap_or(if on { p.accent } else { p.muted }));
+        crate::ui::paint_icon(ui, pos2(rect.left() + 20.0, rect.center().y), 17.0, icon, color.unwrap_or(if on { p.accent } else { p.muted }));
         let font = if on { FontId::new(13.5, socle::theme::bold()) } else { FontId::proportional(13.5) };
-        socle::ui::paint_text_left(ui, rect, rect.left() + 34.0, name, font, color.unwrap_or(p.text), rect.width() - 40.0);
+        socle::ui::paint_text_left(ui, rect, rect.left() + 38.0, name, font, color.unwrap_or(p.text), rect.width() - 44.0);
         if r.clicked() {
             acts.push(Action::Navigate(path.clone()));
         }
