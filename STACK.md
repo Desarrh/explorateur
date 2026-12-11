@@ -178,7 +178,7 @@ sans halo ni ombre colorée.
   onglets 36 de haut (rayon 12, actif seul en verre, texte 13), barre d'adresse 46 (rayon 14), recherche en
   pilule 30 (rayon 15), contenu (rayon 16, titre gras 18 centré à 26, cartes à 54 : vignette + 58, 12 entre
   deux, rayon 12, nom 13, détail 11,5), aperçu 300 (image 176, nom gras 17, détails toutes les 32, bouton
-  d'accent 40 en pilule rayon 20, boutons secondaires 36 rayon 18), disques 54 chacun (barre 5).
+  d.accent 40 en pilule rayon 20, boutons secondaires 36 rayon 18 ; ombre douce sous l'image, v0.7.1), disques 54 chacun (barre 5).
 - **Textes courts** (v0.7.0) : icône + infobulle partout où c'est possible ; plus de lignes d'aide ni de
   phrases d'état (« ● suivi live » → point coloré, « ouvert en 3 ms » → « 3 ms », « + Nouveau groupe » → « + »
   sur l'en-tête du dernier groupe) ; libellés du menu ⋯ raccourcis.

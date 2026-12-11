@@ -474,12 +474,15 @@ impl App {
         let hint = if recursive { tr!("Partout dessous") } else { tr!("Filtrer") };
         let mut text = std::mem::take(&mut self.tabs[ai].filter);
         let before = text.clone();
-        // champ en pilule claire sans liseré (maquette A) : 30 de haut, arrondi 15
+        // champ en pilule claire sans liseré (maquette A) : 30 de haut, arrondi 15. Le cadre
+        // rectangulaire du champ du socle est rogné (zone de dessin réduite de 3,5) ; la liste
+        // d'autocomplétion, dans sa propre couche, garde sa bordure.
         let id = egui::Id::new("search");
         let focused = ui.memory(|m| m.has_focus(id));
-        let pill = Rect::from_min_size(pos2(ui.cursor().left(), ui.max_rect().center().y - 15.0), vec2(220.0, 30.0));
+        let field = Rect::from_min_size(pos2(ui.cursor().left(), ui.max_rect().center().y - 16.0), vec2(220.0, 32.0));
+        let pill = field.shrink2(vec2(0.0, 1.0));
         let fond = if self.hab.avec_image() { self.voile(0.55, 0.08) } else { p.code };
-        ui.painter().rect_filled(pill, CornerRadius::same(15), fond);
+        ui.painter().rect(pill, CornerRadius::same(15), fond, Stroke::new(1.0, if focused { p.accent } else { Color32::TRANSPARENT }), StrokeKind::Inside);
         if text.is_empty() && !focused {
             let g = ui.painter().layout_no_wrap(socle::i18n::keys("Ctrl+F").replace('+', " "), FontId::proportional(11.0), p.muted);
             let k = Rect::from_min_size(pos2(pill.right() - 12.0 - g.size().x - 10.0, pill.center().y - 9.0), vec2(g.size().x + 10.0, 18.0));
@@ -487,8 +490,14 @@ impl App {
             ui.painter().galley(pos2(k.left() + 5.0, k.center().y - g.size().y / 2.0), g, p.muted);
         }
         let mut sp = p;
-        (sp.code, sp.border) = (Color32::TRANSPARENT, Color32::TRANSPARENT); // (liseré d'accent gardé au focus)
-        let r = socle::ui::autocomplete_field(ui, &sp, id, &mut self.filter_field, &self.filter_ac, &mut text, hint, 220.0);
+        sp.code = Color32::TRANSPARENT;
+        let clip = ui.clip_rect().intersect(field.shrink(3.5));
+        let r = ui
+            .scope(|ui| {
+                ui.set_clip_rect(clip);
+                socle::ui::autocomplete_field(ui, &sp, id, &mut self.filter_field, &self.filter_ac, &mut text, hint, 220.0)
+            })
+            .inner;
         let t = &mut self.tabs[ai];
         t.filter = text;
         if t.filter != before {
@@ -1301,6 +1310,9 @@ impl App {
         let mut drawn = false;
         if e.has_thumb() {
             if let Some(tex) = self.thumbs.get(&e.path, 640) {
+                // ombre douce sous l'image (maquette A : flou 20, 8 vers le bas, noir 18 %) ;
+                // une seule, dans l'aperçu qui ne défile pas
+                ui.painter().add(egui::Shadow { offset: [0, 8], blur: 20, spread: 0, color: Color32::BLACK.gamma_multiply(0.18) }.as_shape(rect, CornerRadius::same(12)));
                 paint_thumb(ui, &tex, rect, 12);
                 drawn = true;
             }

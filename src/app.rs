@@ -473,7 +473,8 @@ pub struct App {
     preview_pending: Option<(PathBuf, Option<SystemTime>)>,
     /// Dimensions de l'image affichée dans l'aperçu (lues sur un thread, en-tête seulement).
     dims: Arc<std::sync::Mutex<(PathBuf, Option<SystemTime>, Option<(u32, u32)>)>>,
-    dims_demande: (PathBuf, Option<SystemTime>),
+    /// Une seule lecture de dimensions à la fois (la dernière sélection passe ensuite).
+    dims_en_cours: Arc<std::sync::atomic::AtomicBool>,
     preview_tx: Sender<(PathBuf, Option<SystemTime>, Option<Arc<str>>)>,
     preview_rx: Receiver<(PathBuf, Option<SystemTime>, Option<Arc<str>>)>,
     /// Disques relus sur un thread (un disque en veille peut mettre des secondes à répondre).
@@ -756,7 +757,7 @@ impl App {
             preview_cache: None,
             preview_pending: None,
             dims: Default::default(),
-            dims_demande: Default::default(),
+            dims_en_cours: Default::default(),
             viewer_formats: None,
             formats: HashMap::new(),
             formats_tx: ftx,
@@ -1601,14 +1602,17 @@ impl App {
                 return d.2;
             }
         }
-        if self.dims_demande != key {
-            self.dims_demande = key.clone();
-            let (slot, ctx) = (self.dims.clone(), self.ctx.clone());
+        // une seule lecture en cours : à son retour, l'image suivante redemande la sélection
+        // du moment (la dernière gagne, les sélections intermédiaires sont sautées)
+        use std::sync::atomic::Ordering;
+        if !self.dims_en_cours.swap(true, Ordering::AcqRel) {
+            let (slot, busy, ctx) = (self.dims.clone(), self.dims_en_cours.clone(), self.ctx.clone());
             std::thread::spawn(move || {
                 let d = image::image_dimensions(&key.0).ok();
                 if let Ok(mut s) = slot.lock() {
                     *s = (key.0, key.1, d);
                 }
+                busy.store(false, Ordering::Release);
                 ctx.request_repaint();
             });
         }

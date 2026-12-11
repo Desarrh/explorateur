@@ -1802,6 +1802,7 @@ fn capture_habillage() {
         apparence,
         ..Default::default()
     };
+    let recherche = variante.contains("recherche");
     let sel = d.join("couchant.jpg");
     let modifie = d.join("lac-matin.jpg");
     let name = match variante.as_str() {
@@ -1817,6 +1818,14 @@ fn capture_habillage() {
         move |app, n| {
             if n == 6 {
                 app.actions.push(crate::app::Action::SelectOnly(sel.clone()));
+            }
+            if recherche && n >= 10 {
+                // champ de recherche avec le focus et un début de nom : contour et liste d'autocomplétion
+                app.ctx.memory_mut(|m| m.request_focus(egui::Id::new("search")));
+                if app.tabs[0].filter.is_empty() {
+                    app.tabs[0].filter = "r".into();
+                    app.tabs[0].view_dirty = true;
+                }
             }
             if n == 8 {
                 // un fichier réécrit par un autre programme : surlignage « modifié »
