@@ -1731,3 +1731,16 @@ fn diagnostic_langue_sans_reglage() {
     socle::i18n::init(&[("en", include_str!("../lang/en.txt"))], "");
     println!("langues Windows : {:?} → langue sans réglage : {}", socle::i18n::system(), socle::i18n::current());
 }
+
+/// Coffre : « Copier la valeur » seulement sur une vraie ligne « libellé : valeur ».
+#[test]
+fn coffre_valeur_d_une_ligne() {
+    use crate::coffre_ui::valeur;
+    assert_eq!(valeur("mot de passe : ab: cd!"), Some("ab: cd!"));
+    assert_eq!(valeur("Identifiant: jean.dupont"), Some("jean.dupont"));
+    assert_eq!(valeur("https://exemple.fr"), None);
+    assert_eq!(valeur("x9: secret"), None, "libellé avec chiffre : pas un libellé");
+    assert_eq!(valeur("pas de deux-points"), None);
+    assert_eq!(valeur("code PIN :"), None);
+    assert_eq!(valeur("code PIN : 1234"), Some("1234"));
+}

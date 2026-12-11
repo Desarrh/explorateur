@@ -25,6 +25,8 @@ enum Resultat {
     HelloDispo(bool),
     HelloActive(Result<(), String>),
     MdpChange(Result<(), String>),
+    /// Fichiers lus sur un fil (ou l'erreur de lecture de chacun).
+    Fichiers(Vec<Result<coffre::Fichier, String>>),
 }
 
 pub struct CoffreUi {
@@ -42,7 +44,6 @@ pub struct CoffreUi {
     edition: bool,
     filtre: String,
     reglages: bool,
-    activite: Instant,
     sauver_a: Option<Instant>,
 }
 
@@ -62,7 +63,6 @@ impl Default for CoffreUi {
             edition: false,
             filtre: String::new(),
             reglages: false,
-            activite: Instant::now(),
             sauver_a: None,
         }
     }
@@ -93,7 +93,7 @@ impl App {
         c.visible = true;
         c.hello_propose = false;
         c.effacer_saisies();
-        c.activite = Instant::now();
+        coffre::toucher();
         if c.hello_dispo.is_none() && c.travail.is_none() {
             let (tx, rx) = channel();
             c.travail = Some(rx);
@@ -126,24 +126,23 @@ impl App {
         let ctx = self.ctx.clone();
         if coffre::FERMER.swap(false, std::sync::atomic::Ordering::SeqCst) {
             self.coffre_fermer();
+            if coffre::FERME_INACTIF.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                self.toast(tr!("Coffre refermé après {n} min sans activité|Coffre refermé après {n} min sans activité", n = self.s.coffre_minutes), false);
+            }
         }
         if let Some((_, m, k)) = RACCOURCIS.iter().find(|r| r.0 == self.s.coffre_raccourci) {
             if ctx.input_mut(|i| i.consume_key(*m, *k)) {
                 if self.coffre.visible { self.coffre.visible = false } else { self.coffre_montrer(None) }
             }
         }
+        // (la fermeture elle-même est faite par le fil de `coffre`, même fenêtre réduite)
+        coffre::LIMITE_S.store(60 * self.s.coffre_minutes.clamp(1, 240) as u64, std::sync::atomic::Ordering::Relaxed);
         if self.coffre.visible && ctx.input(|i| !i.events.is_empty()) {
-            self.coffre.activite = Instant::now();
+            coffre::toucher();
         }
         if coffre::est_ouvert() {
-            let limite = Duration::from_secs(60 * self.s.coffre_minutes.clamp(1, 240) as u64);
-            if self.coffre.activite.elapsed() >= limite {
-                self.coffre_fermer();
-                self.toast(tr!("Coffre refermé après {n} min sans activité|Coffre refermé après {n} min sans activité", n = self.s.coffre_minutes), false);
-            } else {
-                // (une image par seconde au plus, seulement coffre ouvert)
-                ctx.request_repaint_after(Duration::from_secs(1));
-            }
+            // (pour afficher la fermeture : une image toutes les 2 s au plus, seulement coffre ouvert)
+            ctx.request_repaint_after(Duration::from_secs(2));
         } else if self.coffre.sauver_a.is_some() {
             self.coffre.sauver_a = None; // fermé ailleurs (veille, verrouillage) : déjà écrit
         }
@@ -166,12 +165,29 @@ impl App {
                 self.coffre.effacer_saisies();
                 self.coffre.note = 0;
                 self.coffre.fichier = None;
-                self.coffre.activite = Instant::now();
             }
             Resultat::Refus(e) => self.coffre.erreur = Some(e),
             Resultat::HelloDispo(d) => self.coffre.hello_dispo = Some(d),
             Resultat::HelloActive(Ok(())) => self.toast(tr!("Windows Hello activé pour ce coffre"), false),
             Resultat::HelloActive(Err(e)) | Resultat::MdpChange(Err(e)) => self.coffre.erreur = Some(e),
+            Resultat::Fichiers(lus) => {
+                let mut ajoute = false;
+                if let Some(o) = coffre::ouvert().as_mut() {
+                    for f in lus {
+                        match f {
+                            Ok(f) if o.coffre.contenu.taille() + f.donnees.len() <= coffre::MAX_CONTENU => {
+                                o.coffre.contenu.fichiers.push(f);
+                                ajoute = true;
+                            }
+                            Ok(_) => self.coffre.erreur = Some(tr!("Coffre trop gros (256 Mo au plus)").into()),
+                            Err(e) => self.coffre.erreur = Some(e),
+                        }
+                    }
+                }
+                if ajoute {
+                    self.coffre_modifie();
+                }
+            }
             Resultat::MdpChange(Ok(())) => self.toast(tr!("Mot de passe changé. Réactive Windows Hello si tu l’utilisais."), false),
         }
     }
@@ -210,8 +226,9 @@ impl App {
         }
         let ctx = ui.ctx().clone();
         let mut ouvert_fenetre = true;
+        let mut couche = None;
         let titre = if coffre::est_ouvert() { tr!("Coffre — ouvert") } else { tr!("Coffre") };
-        egui::Window::new(titre)
+        let r = egui::Window::new(titre)
             .id(egui::Id::new("coffre"))
             .open(&mut ouvert_fenetre)
             .collapsible(false)
@@ -229,7 +246,12 @@ impl App {
                     ui.colored_label(self.pal.del, e);
                 }
             });
-        if !ouvert_fenetre || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        if let Some(r) = r {
+            couche = Some(r.response.layer_id);
+        }
+        // Échap ferme la fenêtre seulement si elle est au premier plan (pas sous la palette…)
+        let devant = couche.is_some() && ctx.top_layer_id() == couche;
+        if !ouvert_fenetre || (devant && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))) {
             self.coffre.visible = false;
             self.coffre.effacer_saisies();
         }
@@ -361,7 +383,7 @@ impl App {
                     }
                     let n = selection.iter().filter(|p| p.is_file()).count();
                     if ui
-                        .add_enabled(n > 0, egui::Button::new(tr!("Ajouter la sélection ({n} fichier)|Ajouter la sélection ({n} fichiers)", n = n)))
+                        .add_enabled(n > 0 && self.coffre.travail.is_none(), egui::Button::new(tr!("Ajouter la sélection ({n} fichier)|Ajouter la sélection ({n} fichiers)", n = n)))
                         .on_hover_text(tr!("Copie les fichiers sélectionnés dans le coffre. L’original reste où il est : supprime-le ensuite si besoin."))
                         .clicked()
                     {
@@ -402,15 +424,15 @@ impl App {
                         } else {
                             for ligne in n.texte.lines() {
                                 ui.horizontal(|ui| {
-                                    if !ligne.trim().is_empty()
-                                        && ui
-                                            .add(egui::Button::new(RichText::new(tr!("Copier")).size(11.5)).small())
-                                            .on_hover_text(tr!("Copie cette ligne (effacée du presse-papiers après 30 s, hors historique)"))
-                                            .clicked()
-                                    {
-                                        // la partie après « : » si la ligne est « libellé : valeur »
-                                        let v = ligne.split_once(": ").map_or(ligne, |(_, v)| v).trim();
-                                        let _ = coffre::copier_secret(v, EFFACER_APRES);
+                                    let petit = |t: &str| egui::Button::new(RichText::new(t).size(11.5)).small();
+                                    let effacee = tr!("Effacée du presse-papiers après 30 s, hors historique");
+                                    if !ligne.trim().is_empty() && ui.add(petit(tr!("Copier"))).on_hover_text(effacee).clicked() {
+                                        let _ = coffre::copier_secret(ligne.trim(), EFFACER_APRES);
+                                    }
+                                    if let Some(v) = valeur(ligne) {
+                                        if ui.add(petit(tr!("Copier la valeur"))).on_hover_text(effacee).clicked() {
+                                            let _ = coffre::copier_secret(v, EFFACER_APRES);
+                                        }
                                     }
                                     ui.label(ligne);
                                 });
@@ -428,18 +450,6 @@ impl App {
                     }
                 }
             });
-            if ajouter {
-                for f in selection.iter().filter(|p| p.is_file()) {
-                    match std::fs::read(f) {
-                        Ok(d) if c.taille() + d.len() <= coffre::MAX_CONTENU => {
-                            c.fichiers.push(coffre::Fichier { nom: f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), donnees: d });
-                            modifie = true;
-                        }
-                        Ok(_) => self.coffre.erreur = Some(tr!("Coffre trop gros (256 Mo au plus)").into()),
-                        Err(e) => self.coffre.erreur = Some(tr!("{chemin} : {e}", chemin = f.display(), e = e)),
-                    }
-                }
-            }
             if let Some(i) = exporter_fichier {
                 let fi = &c.fichiers[i];
                 let dest = crate::coffre_ui::libre(&dossier.join(&fi.nom));
@@ -451,6 +461,23 @@ impl App {
         }
         if modifie {
             self.coffre_modifie();
+        }
+        if ajouter {
+            // lecture sur un fil : un gros fichier ne bloque jamais la fenêtre
+            let fichiers: Vec<PathBuf> = selection.into_iter().filter(|p| p.is_file()).collect();
+            self.coffre_lancer(move || {
+                Resultat::Fichiers(
+                    fichiers
+                        .iter()
+                        .map(|f| match std::fs::metadata(f) {
+                            Ok(m) if m.len() as usize > coffre::MAX_CONTENU => Err(tr!("Coffre trop gros (256 Mo au plus)").to_string()),
+                            _ => std::fs::read(f)
+                                .map(|d| coffre::Fichier { nom: f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), donnees: d })
+                                .map_err(|e| tr!("{chemin} : {e}", chemin = f.display(), e = e)),
+                        })
+                        .collect(),
+                )
+            });
         }
         if fermer {
             self.coffre_fermer();
@@ -533,6 +560,16 @@ impl App {
             }
         }
     }
+}
+
+/// Valeur d'une ligne « libellé : valeur » (libellé court, sans chiffres ni « : »), sinon `None`.
+/// « mot de passe : ab: cd » → « ab: cd » ; « ab: cd » seul (sans libellé reconnu) → `None`.
+pub fn valeur(ligne: &str) -> Option<&str> {
+    // (deux-points suivi d'un espace : « https://… » n'est pas une ligne « libellé : valeur »)
+    let (lib, v) = ligne.split_once(": ")?;
+    let (lib, v) = (lib.trim(), v.trim());
+    let lib_ok = !lib.is_empty() && lib.chars().count() <= 30 && lib.chars().all(|c| c.is_alphabetic() || c == ' ' || c == '-' || c == '\'' || c == '’');
+    (lib_ok && !v.is_empty() && lib.chars().any(|c| c.is_alphabetic()) && lib.split_whitespace().count() <= 4).then_some(v)
 }
 
 /// `chemin`, ou « nom (2).ext » s'il existe déjà : jamais d'écrasement.

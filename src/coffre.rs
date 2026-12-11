@@ -40,7 +40,7 @@ pub struct Kdf {
 }
 pub const KDF: Kdf = Kdf { m_kib: 128 * 1024, t: 3, p: 4 };
 /// Bornes acceptées à la lecture (un fichier modifié ne doit pas faire allouer 100 Go).
-const KDF_MAX_M: u32 = 4 * 1024 * 1024;
+const KDF_MAX_M: u32 = 1024 * 1024; // 1 Go
 
 #[derive(Clone, Default, Zeroize, ZeroizeOnDrop)]
 pub struct Note {
@@ -413,6 +413,54 @@ pub fn est_ouvert() -> bool {
 
 pub fn installer(c: Coffre) {
     *ouvert() = Some(Ouvert { coffre: c, modifie: false, generation: 0 });
+    toucher();
+    lancer_veilleur();
+}
+
+// ---------- Fermeture après inactivité : un fil à part, même fenêtre réduite ----------
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+static DEBUT: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+/// Dernière activité, en ms depuis `DEBUT`.
+static ACTIVITE: AtomicU64 = AtomicU64::new(0);
+/// Délai d'inactivité avant fermeture, en secondes (réglage de l'utilisateur).
+pub static LIMITE_S: AtomicU64 = AtomicU64::new(300);
+static VEILLEUR: AtomicBool = AtomicBool::new(false);
+/// Le coffre vient d'être refermé pour inactivité (message à afficher).
+pub static FERME_INACTIF: AtomicBool = AtomicBool::new(false);
+
+fn maintenant_ms() -> u64 {
+    DEBUT.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+}
+
+/// L'utilisateur a fait quelque chose (clavier, souris) : le délai repart de zéro.
+pub fn toucher() {
+    ACTIVITE.store(maintenant_ms(), Ordering::Relaxed);
+}
+
+/// Un seul fil, qui vit tant qu'un coffre est ouvert : il le referme après `LIMITE_S` sans
+/// activité. Indépendant des images (une fenêtre réduite n'est plus redessinée).
+fn lancer_veilleur() {
+    if VEILLEUR.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| loop {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        if est_ouvert() {
+            let inactif = maintenant_ms().saturating_sub(ACTIVITE.load(Ordering::Relaxed));
+            if inactif >= LIMITE_S.load(Ordering::Relaxed) * 1000 {
+                fermer();
+                FERME_INACTIF.store(true, Ordering::SeqCst);
+                FERMER.store(true, Ordering::SeqCst);
+            }
+            continue;
+        }
+        VEILLEUR.store(false, Ordering::SeqCst);
+        // (un coffre rouvert juste à cet instant reprend ce fil plutôt que d'en attendre un autre)
+        if !est_ouvert() || VEILLEUR.swap(true, Ordering::SeqCst) {
+            return;
+        }
+    });
 }
 
 impl Coffre {
@@ -520,7 +568,7 @@ pub fn fermer() {
 }
 
 /// Demande de fermeture venue de la veille ou du verrouillage, si le verrou était pris.
-pub static FERMER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static FERMER: AtomicBool = AtomicBool::new(false);
 
 /// Fermeture automatique au verrouillage de la session et à la mise en veille : messages
 /// `WM_WTSSESSION_CHANGE` et `WM_POWERBROADCAST` de la fenêtre principale.
@@ -735,5 +783,32 @@ mod tests {
         // les vrais paramètres Argon2id sont acceptés par la crate (sans les calculer ici)
         assert!(argon2::Params::new(KDF.m_kib, KDF.t, KDF.p, Some(CLE)).is_ok());
         assert!(KDF.m_kib >= 64 * 1024 && KDF.t >= 3);
+    }
+
+    /// Une écriture en arrière-plan plus ancienne ne remet jamais l'ancien mot de passe, quel que
+    /// soit l'ordre réel des fils (seul test qui utilise le coffre ouvert global).
+    #[test]
+    fn coffre_ordre_des_ecritures() {
+        let d = dossier("ordre");
+        let p = d.join("a.coffre");
+        for _ in 0..20 {
+            let _ = std::fs::remove_file(&p);
+            let c = Coffre::creer_avec(&p, "ancien", RAPIDE).unwrap();
+            installer(c);
+            {
+                let mut g = ouvert();
+                let o = g.as_mut().unwrap();
+                o.coffre.contenu = factice();
+                o.modifie = true;
+            }
+            enregistrer_plus_tard(); // copie avec l'ancienne enveloppe, écrite par un fil
+            changer_mdp_ouvert("nouveau").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            fermer();
+            let _e = ECRITURE.lock().unwrap(); // attend le fil d'écriture
+            assert!(Coffre::ouvrir_mdp(&p, "ancien").unwrap().is_none(), "ancien mot de passe remis par une écriture périmée");
+            assert_eq!(Coffre::ouvrir_mdp(&p, "nouveau").unwrap().unwrap().contenu.notes.len(), 1);
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
