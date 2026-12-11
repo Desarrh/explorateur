@@ -399,6 +399,7 @@ impl App {
                             acts.push(Action::Place(PlaceAction::QuickMove(from, to.min(n))));
                         }
                     }
+                    self.coffre_entree(ui, &mut acts);
                     // Groupes d'épingles
                     let groups = self.s.pin_groups.clone();
                     for (g, gr) in groups.iter().enumerate() {

@@ -57,6 +57,7 @@ impl App {
             c("vscode", tr!("Ouvrir dans VS Code"), tr!("Outils"), "", Icon::Code),
             c("claude", tr!("Ouvrir Claude Code ici"), tr!("Outils"), "", Icon::Command),
             c("explorer-windows", tr!("Ouvrir dans l’Explorateur Windows"), tr!("Outils"), "", Icon::Folder),
+            c("coffre", tr!("Coffre : notes et fichiers privés"), tr!("Outils"), &self.s.coffre_raccourci, Icon::Shield),
             c("epingler", tr!("Épingler / retirer ce dossier"), tr!("Outils"), "", Icon::Pin),
             c("synchro", if self.s.sync { tr!("Couper la synchro de dossiers") } else { tr!("Activer la synchro de dossiers entre PC") }, tr!("Synchro"), "", Icon::Refresh),
             c("synchro-dossier", tr!("Synchroniser ce dossier"), tr!("Synchro"), "", Icon::Refresh).enabled(self.s.sync),
@@ -81,6 +82,7 @@ impl App {
         let cur: PathBuf = self.tab().path.clone();
         let sel = self.tab().selection();
         let a = match id {
+            "coffre" => Action::Coffre(None),
             "nouveau-dossier" => Action::NewFolder,
             "nouveau-fichier" => Action::NewFile,
             "renommer" => {

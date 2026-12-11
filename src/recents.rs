@@ -38,6 +38,8 @@ pub fn noisy_file(low: &str) -> bool {
     low.starts_with("~$")
         || low.starts_with('.')
         || matches!(low, "thumbs.db" | "desktop.ini" | "ntuser.dat")
+        // les coffres n'apparaissent jamais dans « Récents »
+        || low.ends_with(".coffre")
         || [".tmp", ".temp", ".part", ".crdownload", ".partial", ".lock", ".log", ".etl", ".db-journal", ".db-wal", ".db-shm", ".pf"]
             .iter()
             .any(|x| low.ends_with(x))

@@ -378,7 +378,11 @@ fn list_names(dir: &Path) -> Vec<(String, bool, u32)> {
     let mut out = Vec::new();
     crate::fsx::for_each_entry(dir, |e| {
         if !e.is_link {
-            out.push((String::from_utf16_lossy(e.name), e.is_dir, filetime_minutes(e.write_time)));
+            let name = String::from_utf16_lossy(e.name);
+            // les coffres ne sont jamais indexés (recherche globale, « Aller à »)
+            if e.is_dir || !crate::coffre::est_coffre(Path::new(&name)) {
+                out.push((name, e.is_dir, filetime_minutes(e.write_time)));
+            }
         }
     });
     out

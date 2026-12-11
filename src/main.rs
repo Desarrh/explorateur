@@ -3,6 +3,8 @@
 
 mod app;
 mod bursts;
+mod coffre;
+mod coffre_ui;
 mod commands;
 mod extras;
 mod fsx;
@@ -253,7 +255,18 @@ impl ApplicationHandler<UserEvent> for Runner {
         let renderer = EguiSoftwareRender::new(ColorFieldOrder::Bgra);
         if self.app.is_none() {
             let s = self.settings.take().unwrap_or_default();
-            let app = app::App::new(&self.ctx, s);
+            let mut app = app::App::new(&self.ctx, s);
+            // Coffre : Windows Hello se rattache à la fenêtre ; fermeture au verrouillage et à la veille.
+            #[cfg(windows)]
+            {
+                use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                if let Ok(h) = window.window_handle() {
+                    if let RawWindowHandle::Win32(w) = h.as_raw() {
+                        app.hwnd = w.hwnd.get();
+                        coffre::veille::surveiller(app.hwnd);
+                    }
+                }
+            }
             // Une 2ᵉ instance transmet son dossier par le tube du socle (< 1 ms, 0 % CPU au repos).
             if let Some(inst) = self.instance.take() {
                 let (tx, ctx) = (app.inbox_tx.clone(), self.ctx.clone());
@@ -311,6 +324,7 @@ impl ApplicationHandler<UserEvent> for Runner {
     }
 
     fn exiting(&mut self, _el: &ActiveEventLoop) {
+        coffre::fermer();
         self.save();
         #[cfg(windows)]
         {

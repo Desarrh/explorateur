@@ -30,6 +30,9 @@ pub enum Sort {
 pub struct Settings {
     /// Langue de l'interface : "" = celle de Windows, sinon "fr" ou "en" (`socle::i18n`).
     pub langue: String,
+    /// Coffre : fermeture après N minutes sans activité, raccourci ("" = aucun).
+    pub coffre_minutes: u32,
+    pub coffre_raccourci: String,
     pub dark: bool,
     pub dev: bool,
     pub grid: bool,
@@ -81,6 +84,8 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             langue: String::new(),
+            coffre_minutes: 5,
+            coffre_raccourci: "Ctrl+Maj+L".into(),
             dark: false,
             dev: false,
             grid: false,
@@ -320,6 +325,8 @@ pub enum Action {
     CloseTab(usize),
     ActivateTab(usize),
     Open(PathBuf),
+    /// Ouvre la fenêtre du coffre (un fichier `.coffre` précis, sinon celui par défaut).
+    Coffre(Option<PathBuf>),
     Select { path: PathBuf, ctrl: bool, shift: bool },
     SelectOnly(PathBuf),
     ClearSel,
@@ -540,6 +547,10 @@ pub struct App {
     pub sync: crate::synchro_ui::SyncState,
     /// Envoi par lien.
     pub share: crate::partage_ui::ShareState,
+    /// Coffre (notes et fichiers chiffrés) : fenêtre et saisies ; le contenu est dans `coffre::OUVERT`.
+    pub coffre: crate::coffre_ui::CoffreUi,
+    /// Fenêtre principale (Windows Hello s'y rattache), 0 sans fenêtre.
+    pub hwnd: isize,
 }
 
 /// Nom de l'app pour le socle (dossiers %APPDATA% / %LOCALAPPDATA%, tube, mutex).
@@ -684,6 +695,8 @@ impl App {
             is_default: false,
             sync: Default::default(),
             share: Default::default(),
+            coffre: Default::default(),
+            hwnd: 0,
             watch_ok: watcher.is_some(),
             s,
             pal,
@@ -1518,6 +1531,9 @@ impl App {
     /// Début d'un fichier texte pour l'aperçu : depuis le cache, sinon lu sur un thread (`None`
     /// en attendant ; l'interface se redessine à l'arrivée).
     pub fn text_preview(&mut self, path: &Path, modified: Option<SystemTime>) -> Option<Arc<str>> {
+        if crate::coffre::est_coffre(path) {
+            return None; // jamais d'aperçu d'un coffre
+        }
         if let Some((p, m, t)) = &self.preview_cache {
             if p == path && *m == modified {
                 return t.clone();
@@ -1712,6 +1728,7 @@ impl App {
         self.tick_recents();
         self.tick_sync();
         self.tick_share();
+        self.coffre_tick();
         self.sync_watches();
         while let Ok(d) = self.drives_rx.try_recv() {
             self.drives = d;
@@ -2122,9 +2139,12 @@ impl App {
                     self.active = i;
                 }
             }
+            Action::Coffre(p) => self.coffre_montrer(p),
             Action::Open(p) => {
                 let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-                if p.is_dir() {
+                if crate::coffre::est_coffre(&p) {
+                    self.coffre_montrer(Some(p));
+                } else if p.is_dir() {
                     self.navigate(p);
                 } else if let (true, Some(v), true) = (self.s.use_viewer, self.viewer.clone(), crate::viewer::handles(&ext)) {
                     if !crate::viewer::open(&v, &[p.clone()]) {
@@ -2486,6 +2506,7 @@ impl App {
             Action::OpenGoto => {
                 self.goto = Some(Goto { query: String::new(), sel: 0, fresh: true, hits: vec![], hits_q: String::new(), folders: vec![], folders_q: None })
             }
+            Action::FullView(p) if crate::coffre::est_coffre(&p) => self.coffre_montrer(Some(p)),
             Action::FullView(p) => {
                 let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
                 match self.viewer.clone() {

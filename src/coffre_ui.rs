@@ -1,0 +1,546 @@
+//! Interface du coffre : création, ouverture (Windows Hello ou mot de passe), notes avec copie
+//! d'une ligne, fichiers, réglages. Le contenu en clair vit dans `coffre::OUVERT` (mémoire seule).
+use crate::app::{Action, App};
+use crate::coffre::{self, Coffre, Note};
+use egui::{Align2, Color32, CornerRadius, FontId, Key, Modifiers, RichText, Sense, Ui, pos2, vec2};
+use socle::icons::Icon;
+use socle::tr;
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
+
+/// Raccourcis proposés (texte affiché, modificateurs, touche) ; "" = aucun.
+pub const RACCOURCIS: [(&str, Modifiers, Key); 3] = [
+    ("Ctrl+Maj+L", Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::L),
+    ("Ctrl+Alt+L", Modifiers::COMMAND.plus(Modifiers::ALT), Key::L),
+    ("Ctrl+Maj+Y", Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Y),
+];
+/// Délai d'effacement d'un secret copié.
+const EFFACER_APRES: u64 = 30;
+
+enum Resultat {
+    Ouvert(Coffre),
+    Refus(String),
+    HelloDispo(bool),
+    HelloActive(Result<(), String>),
+    MdpChange(Result<(), String>),
+}
+
+pub struct CoffreUi {
+    pub visible: bool,
+    pub chemin: PathBuf,
+    mdp: Zeroizing<String>,
+    mdp2: Zeroizing<String>,
+    erreur: Option<String>,
+    travail: Option<Receiver<Resultat>>,
+    hello_dispo: Option<bool>,
+    /// Windows Hello déjà proposé pour cette ouverture de fenêtre.
+    hello_propose: bool,
+    note: usize,
+    fichier: Option<usize>,
+    edition: bool,
+    filtre: String,
+    reglages: bool,
+    activite: Instant,
+    sauver_a: Option<Instant>,
+}
+
+impl Default for CoffreUi {
+    fn default() -> Self {
+        CoffreUi {
+            visible: false,
+            chemin: coffre::chemin_defaut(),
+            mdp: Default::default(),
+            mdp2: Default::default(),
+            erreur: None,
+            travail: None,
+            hello_dispo: None,
+            hello_propose: false,
+            note: 0,
+            fichier: None,
+            edition: false,
+            filtre: String::new(),
+            reglages: false,
+            activite: Instant::now(),
+            sauver_a: None,
+        }
+    }
+}
+
+impl CoffreUi {
+    fn effacer_saisies(&mut self) {
+        self.mdp = Default::default();
+        self.mdp2 = Default::default();
+        self.erreur = None;
+    }
+}
+
+fn mdp_field(ui: &mut Ui, s: &mut Zeroizing<String>, hint: &str) -> egui::Response {
+    ui.add(egui::TextEdit::singleline(&mut **s).password(true).hint_text(hint).desired_width(260.0))
+}
+
+impl App {
+    /// Ouvre la fenêtre du coffre (`chemin` : un autre fichier `.coffre`, sinon celui par défaut).
+    pub fn coffre_montrer(&mut self, chemin: Option<PathBuf>) {
+        if let Some(p) = chemin {
+            if p != self.coffre.chemin {
+                coffre::fermer();
+                self.coffre.chemin = p;
+            }
+        }
+        let c = &mut self.coffre;
+        c.visible = true;
+        c.hello_propose = false;
+        c.effacer_saisies();
+        c.activite = Instant::now();
+        if c.hello_dispo.is_none() && c.travail.is_none() {
+            let (tx, rx) = channel();
+            c.travail = Some(rx);
+            std::thread::spawn(move || {
+                let _ = tx.send(Resultat::HelloDispo(coffre::hello::disponible()));
+            });
+        }
+    }
+
+    /// Ferme le coffre (efface la clé et le contenu de la mémoire) et la fenêtre.
+    pub fn coffre_fermer(&mut self) {
+        coffre::fermer();
+        let c = &mut self.coffre;
+        c.visible = false;
+        c.reglages = false;
+        c.edition = false;
+        c.sauver_a = None;
+        c.effacer_saisies();
+    }
+
+    fn coffre_modifie(&mut self) {
+        if let Some(o) = coffre::ouvert().as_mut() {
+            o.modifie = true;
+        }
+        self.coffre.sauver_a = Some(Instant::now() + Duration::from_millis(800));
+    }
+
+    /// À chaque image : raccourci, fermeture automatique, écriture différée, résultats des threads.
+    pub fn coffre_tick(&mut self) {
+        let ctx = self.ctx.clone();
+        if coffre::FERMER.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            self.coffre_fermer();
+        }
+        if let Some((_, m, k)) = RACCOURCIS.iter().find(|r| r.0 == self.s.coffre_raccourci) {
+            if ctx.input_mut(|i| i.consume_key(*m, *k)) {
+                if self.coffre.visible { self.coffre.visible = false } else { self.coffre_montrer(None) }
+            }
+        }
+        if self.coffre.visible && ctx.input(|i| !i.events.is_empty()) {
+            self.coffre.activite = Instant::now();
+        }
+        if coffre::est_ouvert() {
+            let limite = Duration::from_secs(60 * self.s.coffre_minutes.clamp(1, 240) as u64);
+            if self.coffre.activite.elapsed() >= limite {
+                self.coffre_fermer();
+                self.toast(tr!("Coffre refermé après {n} min sans activité|Coffre refermé après {n} min sans activité", n = self.s.coffre_minutes), false);
+            } else {
+                // (une image par seconde au plus, seulement coffre ouvert)
+                ctx.request_repaint_after(Duration::from_secs(1));
+            }
+        } else if self.coffre.sauver_a.is_some() {
+            self.coffre.sauver_a = None; // fermé ailleurs (veille, verrouillage) : déjà écrit
+        }
+        if self.coffre.sauver_a.is_some_and(|t| Instant::now() >= t) {
+            self.coffre.sauver_a = None;
+            coffre::enregistrer_plus_tard();
+        }
+        if let Some(e) = coffre::ERREUR.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            self.toast(tr!("Coffre non enregistré : {e}", e = e), true);
+        }
+        let Some(rx) = &self.coffre.travail else { return };
+        let Ok(r) = rx.try_recv() else {
+            ctx.request_repaint_after(Duration::from_millis(100));
+            return;
+        };
+        self.coffre.travail = None;
+        match r {
+            Resultat::Ouvert(c) => {
+                coffre::installer(c);
+                self.coffre.effacer_saisies();
+                self.coffre.note = 0;
+                self.coffre.fichier = None;
+                self.coffre.activite = Instant::now();
+            }
+            Resultat::Refus(e) => self.coffre.erreur = Some(e),
+            Resultat::HelloDispo(d) => self.coffre.hello_dispo = Some(d),
+            Resultat::HelloActive(Ok(())) => self.toast(tr!("Windows Hello activé pour ce coffre"), false),
+            Resultat::HelloActive(Err(e)) | Resultat::MdpChange(Err(e)) => self.coffre.erreur = Some(e),
+            Resultat::MdpChange(Ok(())) => self.toast(tr!("Mot de passe changé. Réactive Windows Hello si tu l’utilisais."), false),
+        }
+    }
+
+    fn coffre_lancer(&mut self, f: impl FnOnce() -> Resultat + Send + 'static) {
+        let (tx, rx) = channel();
+        self.coffre.travail = Some(rx);
+        self.coffre.erreur = None;
+        std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+    }
+
+    /// Entrée « Coffre » de la barre latérale.
+    pub fn coffre_entree(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        let p = self.pal;
+        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+        let bg = if self.coffre.visible { p.soft } else if r.hovered() { p.hover_bg } else { Color32::TRANSPARENT };
+        ui.painter().rect_filled(rect, CornerRadius::same(7), bg);
+        let ouvert = coffre::est_ouvert();
+        crate::ui::paint_icon(ui, pos2(rect.left() + 18.0, rect.center().y), 16.0, Icon::Shield, if ouvert { p.live } else { p.accent });
+        socle::ui::paint_text_left(ui, rect, rect.left() + 34.0, tr!("Coffre"), FontId::proportional(13.5), p.text, rect.width() - 40.0);
+        let tip = if self.s.coffre_raccourci.is_empty() {
+            tr!("Notes et fichiers privés, chiffrés").to_string()
+        } else {
+            tr!("Notes et fichiers privés, chiffrés ({raccourci})", raccourci = socle::i18n::keys(&self.s.coffre_raccourci))
+        };
+        if r.on_hover_text(tip).clicked() {
+            acts.push(Action::Coffre(None));
+        }
+    }
+
+    pub fn draw_coffre(&mut self, ui: &mut Ui) {
+        if !self.coffre.visible {
+            return;
+        }
+        let ctx = ui.ctx().clone();
+        let mut ouvert_fenetre = true;
+        let titre = if coffre::est_ouvert() { tr!("Coffre — ouvert") } else { tr!("Coffre") };
+        egui::Window::new(titre)
+            .id(egui::Id::new("coffre"))
+            .open(&mut ouvert_fenetre)
+            .collapsible(false)
+            .default_size(vec2(760.0, 480.0))
+            .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .show(&ctx, |ui| {
+                if coffre::est_ouvert() {
+                    if self.coffre.reglages { self.coffre_reglages(ui) } else { self.coffre_contenu(ui) }
+                } else if self.coffre.chemin.exists() {
+                    self.coffre_deverrouiller(ui);
+                } else {
+                    self.coffre_creation(ui);
+                }
+                if let Some(e) = &self.coffre.erreur {
+                    ui.colored_label(self.pal.del, e);
+                }
+            });
+        if !ouvert_fenetre || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.coffre.visible = false;
+            self.coffre.effacer_saisies();
+        }
+    }
+
+    fn coffre_creation(&mut self, ui: &mut Ui) {
+        ui.label(RichText::new(tr!("Créer ton coffre")).strong());
+        ui.label(tr!("Un fichier chiffré pour tes notes privées (mots de passe, infos perso) et quelques fichiers."));
+        ui.label(RichText::new(self.coffre.chemin.display().to_string()).color(self.pal.muted).size(12.0));
+        ui.add_space(6.0);
+        mdp_field(ui, &mut self.coffre.mdp, tr!("Mot de passe (12 caractères au moins)"));
+        let r = mdp_field(ui, &mut self.coffre.mdp2, tr!("Le même, une 2ᵉ fois"));
+        ui.label(RichText::new(tr!("Sans ce mot de passe, personne ne peut ouvrir le coffre, pas même toi : note-le dans un endroit sûr. Windows Hello pourra ensuite l’ouvrir plus vite.")).color(self.pal.muted).size(12.0));
+        let busy = self.coffre.travail.is_some();
+        let ok = ui.add_enabled(!busy, egui::Button::new(tr!("Créer le coffre"))).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)));
+        if busy {
+            ui.spinner();
+        }
+        if ok && !busy {
+            if self.coffre.mdp.chars().count() < 12 {
+                self.coffre.erreur = Some(tr!("Mot de passe trop court : 12 caractères au moins").into());
+            } else if *self.coffre.mdp != *self.coffre.mdp2 {
+                self.coffre.erreur = Some(tr!("Les deux mots de passe sont différents").into());
+            } else {
+                let (chemin, mdp) = (self.coffre.chemin.clone(), self.coffre.mdp.clone());
+                self.coffre_lancer(move || match Coffre::creer(&chemin, &mdp) {
+                    Ok(c) => Resultat::Ouvert(c),
+                    Err(e) => Resultat::Refus(e),
+                });
+            }
+        }
+    }
+
+    fn coffre_deverrouiller(&mut self, ui: &mut Ui) {
+        let hello = coffre::lire_entete(&self.coffre.chemin).map(|e| !e.hello.is_empty()).unwrap_or(false);
+        let busy = self.coffre.travail.is_some();
+        ui.label(RichText::new(tr!("Coffre verrouillé")).strong());
+        ui.label(RichText::new(self.coffre.chemin.display().to_string()).color(self.pal.muted).size(12.0));
+        ui.add_space(6.0);
+        let lancer_hello = hello && self.coffre.hello_dispo == Some(true) && !busy;
+        // Windows Hello est proposé tout de suite, une fois ; ensuite par le bouton.
+        let auto = lancer_hello && !self.coffre.hello_propose;
+        if (lancer_hello && ui.button(tr!("Ouvrir avec Windows Hello")).clicked()) || auto {
+            self.coffre.hello_propose = true;
+            let (chemin, hwnd, msg) = (self.coffre.chemin.clone(), self.hwnd, tr!("Ouvrir le coffre de l’Explorateur").to_string());
+            self.coffre_lancer(move || match coffre::ouvrir_hello(&chemin, hwnd, &msg) {
+                Ok(Some(c)) => Resultat::Ouvert(c),
+                Ok(None) => Resultat::Refus(tr!("Windows Hello : vérification annulée").into()),
+                Err(e) => Resultat::Refus(e),
+            });
+        }
+        let r = mdp_field(ui, &mut self.coffre.mdp, tr!("Mot de passe"));
+        if !busy && !auto && !hello {
+            r.request_focus();
+        }
+        let ok = ui.add_enabled(!busy, egui::Button::new(tr!("Ouvrir"))).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)));
+        if busy {
+            ui.spinner();
+        }
+        if ok && !busy && !self.coffre.mdp.is_empty() {
+            let (chemin, mdp) = (self.coffre.chemin.clone(), self.coffre.mdp.clone());
+            self.coffre.mdp = Default::default();
+            self.coffre_lancer(move || match Coffre::ouvrir_mdp(&chemin, &mdp) {
+                Ok(Some(c)) => Resultat::Ouvert(c),
+                Ok(None) => Resultat::Refus(tr!("Mot de passe incorrect").into()),
+                Err(e) => Resultat::Refus(e),
+            });
+        }
+    }
+
+    fn coffre_contenu(&mut self, ui: &mut Ui) {
+        let p = self.pal;
+        let mut fermer = false;
+        let mut modifie = false;
+        let mut ajouter = false;
+        let mut exporter_fichier: Option<usize> = None;
+        let selection = self.tab().selection();
+        let dossier = self.tab().path.clone();
+        {
+            let mut g = coffre::ouvert();
+            let Some(o) = g.as_mut() else { return };
+            let c = &mut o.coffre.contenu;
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.coffre.filtre).hint_text(tr!("Chercher dans les notes")).desired_width(220.0));
+                if ui.button(tr!("+ Note")).clicked() {
+                    c.notes.push(Note { titre: tr!("Nouvelle note").into(), texte: String::new() });
+                    self.coffre.note = c.notes.len() - 1;
+                    self.coffre.fichier = None;
+                    self.coffre.edition = true;
+                    modifie = true;
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button(tr!("Fermer le coffre")).on_hover_text(tr!("Efface la clé et le contenu de la mémoire")).clicked() {
+                        fermer = true;
+                    }
+                    if ui.button(tr!("Réglages du coffre…")).clicked() {
+                        self.coffre.reglages = true;
+                    }
+                });
+            });
+            ui.separator();
+            ui.columns(2, |cols| {
+                let (gauche, droite) = cols.split_at_mut(1);
+                let (gauche, droite) = (&mut gauche[0], &mut droite[0]);
+                // Liste des notes et des fichiers
+                egui::ScrollArea::vertical().id_salt("coffre-liste").max_height(380.0).show(gauche, |ui| {
+                    let f = self.coffre.filtre.to_lowercase();
+                    for (i, n) in c.notes.iter().enumerate() {
+                        if !f.is_empty() && !n.titre.to_lowercase().contains(&f) && !n.texte.to_lowercase().contains(&f) {
+                            continue;
+                        }
+                        let on = self.coffre.fichier.is_none() && self.coffre.note == i;
+                        if ui.selectable_label(on, if n.titre.is_empty() { tr!("(sans titre)") } else { n.titre.as_str() }).clicked() {
+                            self.coffre.note = i;
+                            self.coffre.fichier = None;
+                            self.coffre.edition = false;
+                        }
+                    }
+                    if c.notes.is_empty() {
+                        ui.label(RichText::new(tr!("Aucune note. « + Note » pour commencer.")).color(p.muted));
+                    }
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(tr!("FICHIERS")).size(11.0).color(p.muted));
+                    for (i, fi) in c.fichiers.iter().enumerate() {
+                        let txt = format!("{} · {}", fi.nom, crate::fsx::human_size(fi.donnees.len() as u64));
+                        if ui.selectable_label(self.coffre.fichier == Some(i), txt).clicked() {
+                            self.coffre.fichier = Some(i);
+                        }
+                    }
+                    let n = selection.iter().filter(|p| p.is_file()).count();
+                    if ui
+                        .add_enabled(n > 0, egui::Button::new(tr!("Ajouter la sélection ({n} fichier)|Ajouter la sélection ({n} fichiers)", n = n)))
+                        .on_hover_text(tr!("Copie les fichiers sélectionnés dans le coffre. L’original reste où il est : supprime-le ensuite si besoin."))
+                        .clicked()
+                    {
+                        ajouter = true;
+                    }
+                });
+                // Détail
+                let ui = droite;
+                if let Some(i) = self.coffre.fichier.filter(|&i| i < c.fichiers.len()) {
+                    ui.label(RichText::new(&c.fichiers[i].nom).strong());
+                    ui.label(crate::fsx::human_size(c.fichiers[i].donnees.len() as u64));
+                    ui.label(RichText::new(tr!("Pas d’aperçu : le fichier n’est jamais écrit en clair sur le disque.")).color(p.muted).size(12.0));
+                    if ui.button(tr!("Enregistrer une copie dans le dossier ouvert")).on_hover_text(dossier.display().to_string()).clicked() {
+                        exporter_fichier = Some(i);
+                    }
+                    if ui.button(tr!("Retirer du coffre")).clicked() {
+                        c.fichiers.remove(i);
+                        self.coffre.fichier = None;
+                        modifie = true;
+                    }
+                } else if let Some(n) = c.notes.get_mut(self.coffre.note) {
+                    ui.horizontal(|ui| {
+                        if self.coffre.edition {
+                            modifie |= ui.add(egui::TextEdit::singleline(&mut n.titre).desired_width(240.0)).changed();
+                        } else {
+                            ui.label(RichText::new(if n.titre.is_empty() { tr!("(sans titre)") } else { n.titre.as_str() }).strong());
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let lib = if self.coffre.edition { tr!("Terminé") } else { tr!("Modifier") };
+                            if ui.button(lib).clicked() {
+                                self.coffre.edition = !self.coffre.edition;
+                            }
+                        });
+                    });
+                    egui::ScrollArea::vertical().id_salt("coffre-note").max_height(340.0).show(ui, |ui| {
+                        if self.coffre.edition {
+                            modifie |= ui.add(egui::TextEdit::multiline(&mut n.texte).desired_width(f32::INFINITY).desired_rows(14)).changed();
+                        } else {
+                            for ligne in n.texte.lines() {
+                                ui.horizontal(|ui| {
+                                    if !ligne.trim().is_empty()
+                                        && ui
+                                            .add(egui::Button::new(RichText::new(tr!("Copier")).size(11.5)).small())
+                                            .on_hover_text(tr!("Copie cette ligne (effacée du presse-papiers après 30 s, hors historique)"))
+                                            .clicked()
+                                    {
+                                        // la partie après « : » si la ligne est « libellé : valeur »
+                                        let v = ligne.split_once(": ").map_or(ligne, |(_, v)| v).trim();
+                                        let _ = coffre::copier_secret(v, EFFACER_APRES);
+                                    }
+                                    ui.label(ligne);
+                                });
+                            }
+                            if n.texte.is_empty() {
+                                ui.label(RichText::new(tr!("Note vide : « Modifier » pour écrire.")).color(p.muted));
+                            }
+                        }
+                    });
+                    if self.coffre.edition && ui.button(RichText::new(tr!("Supprimer cette note")).color(p.del)).clicked() {
+                        c.notes.remove(self.coffre.note);
+                        self.coffre.note = self.coffre.note.saturating_sub(1);
+                        self.coffre.edition = false;
+                        modifie = true;
+                    }
+                }
+            });
+            if ajouter {
+                for f in selection.iter().filter(|p| p.is_file()) {
+                    match std::fs::read(f) {
+                        Ok(d) if c.taille() + d.len() <= coffre::MAX_CONTENU => {
+                            c.fichiers.push(coffre::Fichier { nom: f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), donnees: d });
+                            modifie = true;
+                        }
+                        Ok(_) => self.coffre.erreur = Some(tr!("Coffre trop gros (256 Mo au plus)").into()),
+                        Err(e) => self.coffre.erreur = Some(tr!("{chemin} : {e}", chemin = f.display(), e = e)),
+                    }
+                }
+            }
+            if let Some(i) = exporter_fichier {
+                let fi = &c.fichiers[i];
+                let dest = crate::coffre_ui::libre(&dossier.join(&fi.nom));
+                match std::fs::write(&dest, &fi.donnees) {
+                    Ok(()) => self.coffre.erreur = None,
+                    Err(e) => self.coffre.erreur = Some(tr!("{chemin} : {e}", chemin = dest.display(), e = e)),
+                }
+            }
+        }
+        if modifie {
+            self.coffre_modifie();
+        }
+        if fermer {
+            self.coffre_fermer();
+            self.toast(tr!("Coffre fermé"), false);
+        }
+    }
+
+    fn coffre_reglages(&mut self, ui: &mut Ui) {
+        let p = self.pal;
+        if ui.button(tr!("← Retour aux notes")).clicked() {
+            self.coffre.reglages = false;
+            self.coffre.effacer_saisies();
+        }
+        ui.add_space(6.0);
+        ui.label(RichText::new(self.coffre.chemin.display().to_string()).color(p.muted).size(12.0));
+        ui.horizontal(|ui| {
+            ui.label(tr!("Refermer après"));
+            ui.add(egui::Slider::new(&mut self.s.coffre_minutes, 1..=60).suffix(format!(" {}", tr!("min"))));
+            ui.label(tr!("sans activité (et toujours au verrouillage du PC ou à la mise en veille)"));
+        });
+        ui.horizontal(|ui| {
+            ui.label(tr!("Raccourci :"));
+            let shown = if self.s.coffre_raccourci.is_empty() { tr!("Aucun").to_string() } else { socle::i18n::keys(&self.s.coffre_raccourci) };
+            egui::ComboBox::from_id_salt("coffre-raccourci").selected_text(shown).show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.s.coffre_raccourci, String::new(), tr!("Aucun"));
+                for (k, _, _) in RACCOURCIS {
+                    ui.selectable_value(&mut self.s.coffre_raccourci, k.to_string(), socle::i18n::keys(k));
+                }
+            });
+        });
+        ui.separator();
+        let busy = self.coffre.travail.is_some();
+        let actif = coffre::ouvert().as_ref().is_some_and(|o| o.coffre.hello_actif());
+        if actif {
+            ui.label(tr!("Windows Hello : activé sur ce PC"));
+            if ui.button(tr!("Désactiver Windows Hello")).clicked() {
+                if let Err(e) = coffre::hello_ouvert(false) {
+                    self.coffre.erreur = Some(e);
+                }
+            }
+        } else if self.coffre.hello_dispo == Some(true) {
+            if ui.add_enabled(!busy, egui::Button::new(tr!("Activer Windows Hello"))).on_hover_text(tr!("Empreinte, visage ou code PIN à la place du mot de passe, sur ce PC")).clicked() {
+                let (hwnd, msg) = (self.hwnd, tr!("Activer Windows Hello pour le coffre").to_string());
+                self.coffre_lancer(move || {
+                    Resultat::HelloActive(match coffre::hello::verifier(hwnd, &msg) {
+                        Ok(true) => coffre::hello_ouvert(true),
+                        Ok(false) => Err(tr!("Windows Hello : vérification annulée").into()),
+                        Err(e) => Err(e),
+                    })
+                });
+            }
+        } else {
+            ui.label(RichText::new(tr!("Windows Hello n’est pas configuré sur ce PC (Paramètres > Comptes > Options de connexion)")).color(p.muted));
+        }
+        ui.separator();
+        ui.label(RichText::new(tr!("Changer le mot de passe")).strong());
+        mdp_field(ui, &mut self.coffre.mdp, tr!("Nouveau mot de passe (12 caractères au moins)"));
+        mdp_field(ui, &mut self.coffre.mdp2, tr!("Le même, une 2ᵉ fois"));
+        if ui.add_enabled(!busy, egui::Button::new(tr!("Changer le mot de passe"))).clicked() {
+            if self.coffre.mdp.chars().count() < 12 {
+                self.coffre.erreur = Some(tr!("Mot de passe trop court : 12 caractères au moins").into());
+            } else if *self.coffre.mdp != *self.coffre.mdp2 {
+                self.coffre.erreur = Some(tr!("Les deux mots de passe sont différents").into());
+            } else {
+                let mdp = self.coffre.mdp.clone();
+                self.coffre.effacer_saisies();
+                // (Argon2id prend ~0,5 s : sur un thread ; Windows Hello est désactivé par le changement)
+                self.coffre_lancer(move || Resultat::MdpChange(coffre::changer_mdp_ouvert(&mdp)));
+            }
+        }
+        ui.separator();
+        if ui.button(tr!("Exporter une copie chiffrée dans le dossier ouvert")).on_hover_text(tr!("Pour une sauvegarde : s’ouvre avec le mot de passe seulement (Windows Hello est lié à ce PC)")).clicked() {
+            let date = chrono::Local::now().format("%Y-%m-%d");
+            let dest = libre(&self.tab().path.join(format!("Coffre {date}.{}", coffre::EXT)));
+            let r = coffre::ouvert().as_ref().map(|o| o.coffre.exporter(&dest));
+            match r {
+                Some(Ok(())) => self.toast(tr!("Copie chiffrée enregistrée : {chemin}", chemin = dest.display()), false),
+                Some(Err(e)) => self.coffre.erreur = Some(e),
+                None => {}
+            }
+        }
+    }
+}
+
+/// `chemin`, ou « nom (2).ext » s'il existe déjà : jamais d'écrasement.
+pub fn libre(chemin: &std::path::Path) -> PathBuf {
+    if !chemin.exists() {
+        return chemin.to_path_buf();
+    }
+    let stem = chemin.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = chemin.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    (2..).map(|n| chemin.with_file_name(format!("{stem} ({n}){ext}"))).find(|p| !p.exists()).unwrap_or_else(|| chemin.to_path_buf())
+}

@@ -24,9 +24,9 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 notify = "8.2.2"
 open = "5.4.5"
 trash = "5.4.0"
-windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Ole", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_System_Threading"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Ole", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_System_Threading", "Win32_Security_Cryptography", "Win32_System_RemoteDesktop"] }
 # Miniatures Windows (vidéos, PDF, Office…) via IShellItemImageFactory
-windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Controls", "Win32_Foundation", "Win32_System_SystemServices"] }
+windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Controls", "Win32_Foundation", "Win32_System_SystemServices", "Win32_System_WinRT", "Security_Credentials_UI", "Foundation"] }
 # Objets COM écrits en Rust (`#[implement]`) : fenêtre inscrite auprès du Shell (src/shellwin.rs)
 windows-core = "0.62.2"
 # Socle commun des applis (thème, icônes, composants, images, réglages, instance, mise à jour)
@@ -38,6 +38,13 @@ ignore = "0.4.34"
 memchr = "2.8.3"
 sha2 = "0.10.9"
 qrcode = { version = "0.14", default-features = false }
+# Coffre (src/coffre.rs) : crates RustCrypto auditées, aucune crypto maison
+chacha20poly1305 = { version = "0.10.1", default-features = false, features = ["alloc"] }
+argon2 = { version = "0.5.3", default-features = false, features = ["alloc", "zeroize"] }
+zeroize = "1.8"
+getrandom = "0.3"
+# Attente des opérations WinRT (Windows Hello)
+windows-future = "0.3"
 
 [profile.dev.package."*"]
 opt-level = 2

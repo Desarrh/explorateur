@@ -256,7 +256,7 @@ impl App {
         let mut close = false;
         let mut open = false;
         let tex = if e.has_thumb() { self.thumbs.get(&e.path, 1600) } else { None };
-        let text = if !e.is_dir && !e.has_thumb() && (fsx::is_text_ext(&e.ext) || e.size < 256 * 1024) {
+        let text = if !e.is_dir && !e.has_thumb() && !crate::coffre::est_coffre(&e.path) && (fsx::is_text_ext(&e.ext) || e.size < 256 * 1024) {
             self.text_preview(&e.path, e.modified)
         } else {
             None

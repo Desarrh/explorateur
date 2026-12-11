@@ -54,6 +54,7 @@ impl App {
         self.draw_confirm(ui);
         self.draw_sync_windows(ui);
         self.draw_share_windows(ui);
+        self.draw_coffre(ui);
         self.draw_name_prompt(ui);
         self.draw_palette_and_help(ui);
         self.draw_batch(ui);
@@ -1123,6 +1124,15 @@ impl App {
             ui.label(RichText::new(tr!("Sélectionne un fichier pour l’aperçu.")).color(p.muted));
             return;
         };
+        // Coffre : aucun aperçu (contenu chiffré), juste de quoi l'ouvrir.
+        if crate::coffre::est_coffre(&e.path) {
+            ui.label(RichText::new(&e.name).size(15.0).strong());
+            ui.label(RichText::new(tr!("Coffre chiffré : pas d’aperçu.")).color(p.muted));
+            if ui.button(tr!("Ouvrir le coffre…")).clicked() {
+                self.actions.push(Action::Coffre(Some(e.path.clone())));
+            }
+            return;
+        }
         let w = ui.available_width();
         let box_h = 220.0;
         let (rect, _) = ui.allocate_exact_size(vec2(w, box_h), Sense::hover());
