@@ -79,7 +79,7 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
 
 **Browsing**
 - Tabs, back/forward/up, clickable breadcrumb (or type a path), quick access, pinned folders, drives with free space
-- Detailed list (natural sort, date, type, size) or thumbnail grid; preview pane (image, video frame, text/code)
+- Detailed list (natural sort, date, type, size) or thumbnail grid; a folder's date is that of the newest item inside it (computed in the background); sorting by date mixes files and folders, newest first in Downloads; each folder remembers its sort; preview pane (image, video frame, text/code)
 - <kbd>Space</kbd>: quick look in Lecteur universel when it is installed (toggle in the `⋯` menu), otherwise the
   built-in full-screen preview, arrow keys to flip through files
 - Dual pane (<kbd>F3</kbd>), <kbd>F6</kbd> / <kbd>Shift</kbd>+<kbd>F6</kbd> copy / move to the other pane
@@ -98,7 +98,7 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
   collapsible groups** ("Dev", "Game design"…) and can be dragged from one group to another
 - File icons: the app's vector icons, or the **Windows icons** (loaded in the background, cached per type)
 - Type-ahead, hidden files toggle, cream light theme / navy dark theme
-- **Appearance** (`⋯` menu or <kbd>Ctrl</kbd>+<kbd>K</kbd>): your Windows wallpaper, blurred, behind two glass panes
+- **Appearance** (gear button or <kbd>Ctrl</kbd>+<kbd>K</kbd>): your Windows wallpaper, blurred, behind two glass panes
   (sidebar and main area) by default; or any image, a folder as a slideshow, Windows Spotlight or a plain color,
   with blur, dimming, glass and accent settings. The Dev view can have its own background. *Set as background* on
   any selected image (right-click, preview pane or <kbd>Ctrl</kbd>+<kbd>K</kbd>). The background is prepared on a
@@ -180,8 +180,8 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
 **Windows integration**
 - Can become the default file explorer (`⋯` menu): <kbd>Win</kbd>+<kbd>E</kbd> and folders opened from the desktop
   or other apps open here, as a new tab of the running window. Only per-user registry keys, fully reversible.
-  *Show in folder* from browsers and other apps (`SHOpenFolderAndSelectItems`) opens the folder here and selects
-  the file: the window registers itself with the Windows shell (`IShellWindows`) like an Explorer window. The call
+  *Show in folder* from browsers and other apps (`SHOpenFolderAndSelectItems`) opens the folder here, selects
+  the file, highlights it and scrolls to it: the window registers itself with the Windows shell (`IShellWindows`) like an Explorer window. The call
   returns in 20–30 ms when the folder is already shown, ~100 ms when another folder is, ~190 ms when the explorer
   isn't running (measured on Windows 11).
   Not redirected: an app that runs `explorer.exe <path>` (or `explorer /select,…`) itself still gets Windows Explorer.

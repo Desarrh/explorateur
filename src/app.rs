@@ -55,8 +55,11 @@ pub struct Settings {
     pub windows_icons: bool,
     pub tabs: Vec<PathBuf>,
     pub active: usize,
+    /// Tri des dossiers sans tri retenu (Téléchargements : date décroissante).
     pub sort: Sort,
     pub asc: bool,
+    /// Tri choisi pour chaque dossier (chemin en minuscules).
+    pub sorts: HashMap<String, (Sort, bool)>,
     pub window: Option<(f32, f32)>,
     /// Dossiers visités : nombre de visites et dernière visite (secondes Unix) → « Aller à ».
     pub visits: HashMap<String, (u32, i64)>,
@@ -104,6 +107,7 @@ impl Default for Settings {
             active: 0,
             sort: Sort::Name,
             asc: true,
+            sorts: HashMap::new(),
             window: None,
             visits: HashMap::new(),
             folder_sizes: true,
@@ -184,6 +188,10 @@ pub struct Tab {
     pub address: Option<String>,
     pub scroll_to: Option<usize>,
     pub focus_after_load: Option<PathBuf>,
+    /// Élément montré par « Afficher dans le dossier » : surligné quelques secondes, et la
+    /// liste défile pour le mettre au milieu.
+    pub revealed: Option<(PathBuf, Instant)>,
+    pub scroll_center: bool,
     pub scroll_offset: f32,
     pub view_h: f32,
 }
@@ -219,6 +227,8 @@ impl Tab {
             address: None,
             scroll_to: None,
             focus_after_load: None,
+            revealed: None,
+            scroll_center: false,
             scroll_offset: 0.0,
             view_h: 400.0,
         }
@@ -500,6 +510,8 @@ pub struct App {
     pub undo: Vec<crate::ops::Undo>,
     pub sizes: crate::sizes::Sizes,
     sizes_for: Option<(u64, PathBuf, usize)>,
+    pub dates: crate::dates::Dates,
+    dates_for: Option<(u64, PathBuf, u64)>,
     pub goto: Option<Goto>,
     /// Double volet : onglet affiché dans l'autre volet, et volet actif à droite ?
     pub split_other: Option<usize>,
@@ -688,6 +700,8 @@ impl App {
             undo: Vec::new(),
             sizes: crate::sizes::Sizes::new(&ctx),
             sizes_for: None,
+            dates: crate::dates::Dates::new(&ctx),
+            dates_for: None,
             goto: None,
             split_other: None,
             focus_right: false,
@@ -787,7 +801,7 @@ impl App {
             ctx: ctx.clone(),
         };
 
-        let arg = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.exists());
+        let arg = arg_path(std::env::args().skip(1)).map(PathBuf::from).filter(|p| p.exists());
         // Un fichier : ouvrir son dossier et le sélectionner.
         let show = arg.as_ref().filter(|p| p.is_file()).cloned();
         let arg = arg.and_then(|p| if p.is_file() { p.parent().map(PathBuf::from) } else { Some(p) });
@@ -1084,8 +1098,9 @@ impl App {
 
     pub fn recompute_view(&mut self, ti: usize) {
         let show_hidden = self.s.show_hidden;
-        let (sort, asc) = (self.s.sort, self.s.asc);
+        let (sort, asc) = self.sort_for(&self.tabs[ti].path);
         let dir_sizes = &self.sizes.map;
+        let dates = &self.dates;
         let tab = &mut self.tabs[ti];
         if !tab.view_dirty {
             return;
@@ -1107,17 +1122,18 @@ impl App {
             })
             .collect();
         let by_score = !needle.is_empty() && !searching;
-        // Onglet « Récents » : toujours du plus récent au plus ancien.
-        let (sort, asc) = if crate::recents::is_recents(&tab.path) && !by_score { (Sort::Modified, false) } else { (sort, asc) };
+        // Tri par date : dossiers et fichiers mélangés, comme Téléchargements sous Windows.
+        let mixed = sort == Sort::Modified && !by_score;
         scored.sort_by(|a, b| {
             let (ea, eb) = (&src[a.0], &src[b.0]);
-            eb.is_dir.cmp(&ea.is_dir).then_with(|| {
+            let dirs_first = if mixed { std::cmp::Ordering::Equal } else { eb.is_dir.cmp(&ea.is_dir) };
+            dirs_first.then_with(|| {
                 if by_score {
                     return b.1.cmp(&a.1).then_with(|| natural_cmp(&ea.lower, &eb.lower));
                 }
                 let o = match sort {
                     Sort::Name => natural_cmp(&ea.lower, &eb.lower),
-                    Sort::Modified => ea.modified.cmp(&eb.modified),
+                    Sort::Modified => date_of(dates, ea).cmp(&date_of(dates, eb)).then_with(|| natural_cmp(&eb.lower, &ea.lower)),
                     Sort::Kind => ea.ext.cmp(&eb.ext).then_with(|| natural_cmp(&ea.lower, &eb.lower)),
                     Sort::Size => {
                         let sz = |e: &Entry| if e.is_dir { dir_sizes.get(&e.path).copied().unwrap_or(0) } else { e.size };
@@ -1128,6 +1144,49 @@ impl App {
             })
         });
         tab.view = scored.into_iter().map(|(i, _)| i).collect();
+    }
+
+    /// Tri du dossier : celui choisi pour lui, sinon date décroissante pour Téléchargements
+    /// (et toujours pour « Récents »), sinon le tri par défaut.
+    pub fn sort_for(&self, path: &Path) -> (Sort, bool) {
+        if crate::recents::is_recents(path) {
+            return (Sort::Modified, false);
+        }
+        if let Some(&s) = self.s.sorts.get(&sort_key(path)) {
+            return s;
+        }
+        static TELECHARGEMENTS: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+        if TELECHARGEMENTS.get_or_init(dirs::download_dir).as_ref().is_some_and(|d| same_path(d, path)) {
+            return (Sort::Modified, false);
+        }
+        (self.s.sort, self.s.asc)
+    }
+
+    /// Date affichée (et triée) d'un élément : pour un dossier, celle de son contenu le plus récent.
+    pub fn date_of(&self, e: &Entry) -> Option<SystemTime> {
+        date_of(&self.dates, e)
+    }
+
+    /// Sélectionne l'élément, le surligne et fait défiler la liste jusqu'à lui (au milieu).
+    /// Dossier en cours de chargement : fait à l'arrivée de la liste.
+    pub fn reveal(&mut self, p: PathBuf) {
+        let loading = self.tab().loading;
+        if !loading {
+            // fichier tout juste créé (téléchargement) dont l'événement n'est pas encore traité
+            self.apply_path(&p, None);
+        }
+        let t = self.tab_mut();
+        // chemin reçu dans une autre casse (Shell, ligne de commande) : celui de la liste
+        let p = t.entries.iter().find(|e| same_path(&e.path, &p)).map_or(p, |e| e.path.clone());
+        t.selected = [p.clone()].into_iter().collect();
+        t.cursor = Some(p.clone());
+        t.anchor = Some(p.clone());
+        t.revealed = Some((p.clone(), Instant::now()));
+        t.scroll_center = true;
+        t.scroll_to = None;
+        // `PathBuf::new()` : marqueur « défiler vers le curseur une fois la vue triée »
+        t.focus_after_load = Some(if loading { p } else { PathBuf::new() });
+        t.view_dirty = true;
     }
 
     /// Met à jour un chemin dans les onglets concernés (événement live ou opération locale).
@@ -1261,6 +1320,9 @@ impl App {
             if self.sizes.invalidate(&p) {
                 self.sizes_for = None;
             }
+            if in_tab && exists && p.is_dir() {
+                self.dates.refresh(p.clone());
+            }
             if self.preview_cache.as_ref().map(|c| c.0 == p).unwrap_or(false) {
                 self.preview_cache = None;
             }
@@ -1345,6 +1407,10 @@ impl App {
                     t.selected.retain(|p| keep.contains(p));
                     t.view_dirty = true;
                     if let Some(f) = t.focus_after_load.take() {
+                        let f = t.entries.iter().find(|e| same_path(&e.path, &f)).map_or(f, |e| e.path.clone());
+                        if t.revealed.as_ref().is_some_and(|r| same_path(&r.0, &f)) {
+                            t.revealed = Some((f.clone(), Instant::now())); // surligné à l'affichage
+                        }
                         t.selected = [f.clone()].into_iter().collect();
                         t.cursor = Some(f.clone());
                         t.anchor = Some(f);
@@ -1780,7 +1846,7 @@ impl App {
             // Un fichier (« Afficher dans le dossier » via le Shell, ou passé à une 2ᵉ instance) :
             // son dossier, dans l'onglet actif s'il le montre déjà, sinon dans un nouvel onglet.
             if p.is_file() {
-                if let Some(parent) = p.parent().filter(|d| !d.as_os_str().eq_ignore_ascii_case(self.tab().path.as_os_str())) {
+                if let Some(parent) = p.parent().filter(|d| !same_path(d, &self.tab().path)) {
                     let i = self.add_tab(parent.to_path_buf());
                     self.active = i;
                 }
@@ -1844,6 +1910,22 @@ impl App {
                 self.sizes_for = Some(key);
             }
         }
+        // Date des dossiers = contenu le plus récent (en arrière-plan, à chaque visite).
+        if self.dates.poll() {
+            for i in 0..self.tabs.len() {
+                if self.sort_for(&self.tabs[i].path).0 == Sort::Modified {
+                    self.tabs[i].view_dirty = true;
+                }
+            }
+        }
+        // (à chaque chargement ou F5 ; les changements d'un sous-dossier passent par `refresh`)
+        let t = self.tab();
+        let key = (t.id, t.path.clone(), t.generation);
+        if !t.loading && self.dates_for.as_ref() != Some(&key) {
+            let dirs: Vec<PathBuf> = t.entries.iter().filter(|e| e.is_dir).map(|e| e.path.clone()).collect();
+            self.dates.focus(dirs);
+            self.dates_for = Some(key);
+        }
         for i in 0..self.tabs.len() {
             self.recompute_view(i);
             let t = &mut self.tabs[i];
@@ -1861,7 +1943,7 @@ impl App {
             }
         }
         // Rafraîchir les « il y a N s » et l'estompage des surlignages
-        let live = self.tabs.iter().any(|t| !t.marks.is_empty());
+        let live = self.tabs.iter().any(|t| !t.marks.is_empty() || t.revealed.as_ref().is_some_and(|r| r.1.elapsed().as_secs() < 5));
         if live || self.toast.is_some() || self.progress.is_some() {
             self.ctx.request_repaint_after(Duration::from_millis(120));
         } else if self.s.dev {
@@ -2265,6 +2347,7 @@ impl App {
                 }
                 t.cursor = Some(path);
                 t.scroll_to = idx;
+                t.scroll_center = false;
             }
             Action::SelectOnly(p) => {
                 let t = self.tab_mut();
@@ -2417,12 +2500,13 @@ impl App {
             }
             Action::OpenWith(p) => winx::open_with(&p),
             Action::Sort(k) => {
-                if self.s.sort == k {
-                    self.s.asc = !self.s.asc;
-                } else {
-                    self.s.sort = k;
-                    self.s.asc = k == Sort::Name || k == Sort::Kind;
+                let path = self.tab().path.clone();
+                if crate::recents::is_recents(&path) {
+                    return;
                 }
+                let (sort, asc) = self.sort_for(&path);
+                let choix = if sort == k { (k, !asc) } else { (k, k == Sort::Name || k == Sort::Kind) };
+                self.s.sorts.insert(sort_key(&path), choix);
                 for t in &mut self.tabs {
                     t.view_dirty = true;
                 }
@@ -2483,12 +2567,11 @@ impl App {
             Action::ShowInFolder(p) => {
                 if let Some(parent) = p.parent() {
                     let parent = parent.to_path_buf();
-                    if self.tab().path != parent {
+                    if !same_path(&self.tab().path, &parent) {
                         self.navigate(parent);
                     }
                     self.s.dev = false;
-                    self.tab_mut().focus_after_load = Some(p.clone());
-                    self.apply(Action::Select { path: p, ctrl: false, shift: false });
+                    self.reveal(p);
                 }
             }
             Action::GitSelect(rel) => {
@@ -2814,4 +2897,34 @@ fn settings_hash(s: &Settings) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     serde_json::to_vec(s).unwrap_or_default().hash(&mut h);
     h.finish()
+}
+
+/// Clé d'un dossier dans `Settings::sorts`.
+fn sort_key(p: &Path) -> String {
+    p.to_string_lossy().trim_end_matches('\\').to_lowercase()
+}
+
+/// Même dossier, sans tenir compte de la casse ni d'une barre finale.
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    sort_key(a) == sort_key(b)
+}
+
+fn date_of(dates: &crate::dates::Dates, e: &Entry) -> Option<SystemTime> {
+    if e.is_dir { dates.get(&e.path).or(e.modified) } else { e.modified }
+}
+
+/// Chemin passé en ligne de commande : le premier argument qui n'est pas une option `--…`,
+/// avec la forme d'explorer.exe `/select,<chemin>` (ou `/select` puis le chemin). (Guillemet
+/// final retiré : « C:" » arrive d'une ancienne inscription du registre avec « "%1" ».)
+pub fn arg_path(args: impl IntoIterator<Item = String>) -> Option<String> {
+    let mut it = args.into_iter().filter(|a| !a.starts_with("--"));
+    let mut a = it.next()?;
+    if a.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("/select")) {
+        a = a[7..].trim_start_matches(',').to_string();
+        if a.is_empty() {
+            a = it.next()?;
+        }
+    }
+    let a = a.trim_matches('"').to_string();
+    (!a.is_empty()).then_some(a)
 }

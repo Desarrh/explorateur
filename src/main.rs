@@ -23,6 +23,7 @@ mod sysicons;
 mod spacemap;
 mod synchro;
 mod synchro_ui;
+mod dates;
 mod telephone;
 mod telephone_ui;
 #[cfg(test)]
@@ -96,7 +97,6 @@ impl Runner {
             app.apply_actions();
         });
         gfx.egui.handle_platform_output(&gfx.window, out.platform_output);
-        app.hab.contour_texte(&self.ctx, &mut out.shapes);
         let prims = self.ctx.tessellate(out.shapes, out.pixels_per_point);
 
         if gfx.surface.resize(w, h).is_err() {
@@ -109,6 +109,7 @@ impl Runner {
             let px: &mut [[u8; 4]] = bytemuck::cast_slice_mut(&mut buf[..]);
             let mut target = BufferMutRef::new(px, w.get() as usize, h.get() as usize);
             gfx.renderer.render(&mut target, &prims, &out.textures_delta, out.pixels_per_point);
+            out.textures_delta.clear(); // appliquées (egui 0.37 le vérifie en débogage)
         }
         let _ = buf.present();
         if let Some(m) = self.mesure.as_mut() {
@@ -397,14 +398,7 @@ fn main() {
         winx::default_explorer::disable();
         return;
     }
-    // (« C:" » : un disque transmis par une ancienne inscription du registre avec « "%1" »)
-    let dir_arg: Vec<String> = std::env::args()
-        .skip(1)
-        .filter(|a| !a.starts_with("--"))
-        .map(|a| a.trim_end_matches('"').to_string())
-        .take(1)
-        .filter(|a| std::path::Path::new(a).exists())
-        .collect();
+    let dir_arg: Vec<String> = app::arg_path(std::env::args().skip(1)).filter(|a| std::path::Path::new(a).exists()).into_iter().collect();
     // (après une mise à jour, la nouvelle fenêtre démarre même si l'ancienne tient encore le mutex)
     let mut instance = None;
     match socle::instance::start(app::app_name(), &dir_arg) {

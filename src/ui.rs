@@ -348,6 +348,9 @@ impl App {
                             self.toggle_theme();
                         }
                         self.draw_more_menu(ui);
+                        if icons::button(ui, Icon::Settings, 32.0, Look::tool(&p), tr!("Apparence")).clicked() {
+                            self.apparence_ouverte = true;
+                        }
                         // (Bureau / Dev : en haut de la barre latérale)
                         if !self.s.dev {
                             ui.add_space(4.0);
@@ -389,10 +392,6 @@ impl App {
                 }
             }
             ui.checkbox(&mut self.s.preview, tr!("Volet d’aperçu"));
-            if ui.button(tr!("Apparence")).clicked() {
-                self.apparence_ouverte = true;
-                ui.close();
-            }
             ui.add_enabled_ui(self.viewer.is_some(), |ui| {
                 ui.checkbox(&mut self.s.use_viewer, tr!("Lecteur universel"))
                     .on_hover_text(tr!("Images, PDF, Word, audio, vidéo et code s’ouvrent dans le lecteur (double-clic, Entrée)"))
@@ -846,7 +845,7 @@ impl App {
         let font = FontId::proportional(socle::theme::taille::ENTETE);
         // Chevron de tri (icône vectorielle) à côté du libellé de la colonne triée
         // (onglet « Récents » : toujours trié par date, du plus récent au plus ancien)
-        let (sort, asc) = if crate::recents::is_recents(&self.tab().path) { (Sort::Modified, false) } else { (self.s.sort, self.s.asc) };
+        let (sort, asc) = self.sort_for(&self.tab().path);
         let chevron = (sort == key).then_some(if asc { Icon::ChevronUp } else { Icon::ChevronDown });
         let tw = ui.painter().layout_no_wrap(txt.clone(), font.clone(), color).size().x;
         if right {
@@ -904,7 +903,9 @@ impl App {
             let off = self.tabs[ai].scroll_offset;
             let vh = self.tabs[ai].view_h;
             let top = target as f32 * row_full;
-            if top < off {
+            if std::mem::take(&mut self.tabs[ai].scroll_center) {
+                sa = sa.vertical_scroll_offset((top - (vh - row_full) / 2.0).max(0.0));
+            } else if top < off {
                 sa = sa.vertical_scroll_offset(top);
             } else if top + row_full > off + vh {
                 sa = sa.vertical_scroll_offset(top + row_full - vh);
@@ -938,6 +939,14 @@ impl App {
                     }
                 }
                 ui.painter().rect_filled(rect.shrink2(vec2(6.0, 0.0)), CornerRadius::same(self.coin(6.0) as u8), bg);
+                let k = reveal_glow(t, &e.path);
+                if k > 0.0 {
+                    // « Afficher dans le dossier » : la ligne est cerclée d'accent quelques secondes
+                    let rr = rect.shrink2(vec2(6.0, 0.0));
+                    let rc = CornerRadius::same(self.coin(6.0) as u8);
+                    ui.painter().rect_filled(rr, rc, p.accent.gamma_multiply(0.22 * k));
+                    ui.painter().rect_stroke(rr, rc, Stroke::new(2.0, p.accent.gamma_multiply(k)), StrokeKind::Inside);
+                }
                 if live_t > 0.0 {
                     let c = if mark.map(|m| m.kind) == Some(Act::Created) { p.add } else { p.live };
                     let bar = Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + 4.0), vec2(3.0, rect.height() - 8.0));
@@ -972,7 +981,7 @@ impl App {
                 // date (« modifié il y a 3 s » quand c'est live)
                 let (date, dc) = match mark {
                     Some(m) if live_t > 0.0 => (format!("{} · {}", m.kind.label(), ago(m.at.elapsed().as_secs_f32())), if m.kind == Act::Created { p.add } else { p.live }),
-                    _ => (fsx::human_time(e.modified), p.muted),
+                    _ => (fsx::human_time(self.date_of(e)), p.muted),
                 };
                 if w_date > 0.0 {
                     paint_text_left(ui, rect, x_date, &date, FontId::proportional(12.5), dc, w_date);
@@ -1026,7 +1035,9 @@ impl App {
             let off = self.tabs[ai].scroll_offset;
             let vh = self.tabs[ai].view_h;
             let top = row as f32 * row_full;
-            if top < off {
+            if std::mem::take(&mut self.tabs[ai].scroll_center) {
+                sa = sa.vertical_scroll_offset((top - (vh - row_full) / 2.0).max(0.0));
+            } else if top < off {
                 sa = sa.vertical_scroll_offset(top);
             } else if top + row_full > off + vh {
                 sa = sa.vertical_scroll_offset(top + row_full - vh);
@@ -1063,6 +1074,11 @@ impl App {
                     ui.painter().rect_filled(rect, rc, bg);
                     if selected {
                         ui.painter().rect_stroke(rect, rc, Stroke::new(2.0, p.accent), StrokeKind::Inside);
+                    }
+                    let k = reveal_glow(t, &e.path);
+                    if k > 0.0 {
+                        ui.painter().rect_filled(rect, rc, p.accent.gamma_multiply(0.22 * k));
+                        ui.painter().rect_stroke(rect.expand(2.0), rc, Stroke::new(3.0, p.accent.gamma_multiply(k)), StrokeKind::Outside);
                     }
                     let thumb = Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(cell_w - 16.0, thumb_h));
                     let mut drawn = false;
@@ -1412,7 +1428,7 @@ impl App {
         } else if let Some(s) = self.sizes.map.get(&e.path) {
             rows.push((tr!("Taille"), fsx::human_size(*s), p.text));
         }
-        rows.push((tr!("Modifié"), fsx::human_time(e.modified), p.text));
+        rows.push((tr!("Modifié"), fsx::human_time(self.date_of(&e)), p.text));
         if let Some(a) = self.sync_author(&e.path) {
             rows.push((tr!("Par"), a, p.text));
         }
@@ -2163,5 +2179,13 @@ impl App {
             }
         }
         paint_icon(ui, center, size, entry_icon(e), color);
+    }
+}
+
+/// Intensité du surlignage d'« Afficher dans le dossier » : pleine 3 s, puis s'estompe en 1 s.
+fn reveal_glow(t: &crate::app::Tab, path: &std::path::Path) -> f32 {
+    match &t.revealed {
+        Some((p, at)) if p == path => (4.0 - at.elapsed().as_secs_f32()).clamp(0.0, 1.0),
+        _ => 0.0,
     }
 }

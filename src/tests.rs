@@ -244,13 +244,14 @@ fn bench_affichage() {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32))),
             ..Default::default()
         };
-        let out = ctx.run_ui(raw, |ui| {
+        let mut out = ctx.run_ui(raw, |ui| {
             app.tick();
             app.draw(ui);
             app.apply_actions();
         });
         let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
         renderer.render(&mut BufferMutRef::new(buf, w, h), &prims, &out.textures_delta, out.pixels_per_point);
+        out.textures_delta.clear();
     };
     let t0 = std::time::Instant::now();
     let ctx = egui::Context::default();
@@ -501,11 +502,11 @@ pub fn capture_png(
             app.draw(ui);
             app.apply_actions();
         });
-        app.hab.contour_texte(&ctx, &mut o.shapes);
         let prims = ctx.tessellate(o.shapes, o.pixels_per_point);
         app.hab.composer(&ctx, &mut buf, w, h);
         let px: &mut [[u8; 4]] = bytemuck::cast_slice_mut(&mut buf[..]);
         renderer.render(&mut BufferMutRef::new(px, w, h), &prims, &o.textures_delta, o.pixels_per_point);
+        o.textures_delta.clear();
         n += 1;
         if (ready(&app) && n > 12) || t0.elapsed().as_secs() > 20 {
             break;
@@ -563,8 +564,7 @@ fn capture_passes() {
 
 /// Fixe la date de modification d'un fichier (il y a `mins` minutes).
 fn set_age(p: &Path, mins: u64) {
-    let t = std::time::SystemTime::now() - std::time::Duration::from_secs(mins * 60);
-    std::fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+    vieillir(p, mins * 60);
 }
 
 #[test]
@@ -1905,4 +1905,223 @@ fn ancien_theme_relu_puis_oublie() {
     assert!(s.apparence.theme.is_none());
     let neuf = crate::app::Settings::default();
     assert!(!serde_json::to_string(&neuf).unwrap().contains("\"dark\""));
+}
+
+/// Date d'un fichier ou d'un dossier fixée dans le passé (il y a `secs` secondes).
+fn vieillir(p: &Path, secs: u64) {
+    use std::os::windows::fs::OpenOptionsExt;
+    // FILE_WRITE_ATTRIBUTES ; FILE_FLAG_BACKUP_SEMANTICS pour ouvrir un dossier
+    let f = std::fs::OpenOptions::new().access_mode(0x100).custom_flags(0x0200_0000).open(p).unwrap();
+    f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(secs)).unwrap();
+}
+
+const JOUR: u64 = 86_400;
+
+/// Arborescence : A (5 j) contient old.txt (10 j) et sub/ (5 j) avec recent.txt (30 s) ;
+/// B vide (6 j) ; deep : 10 niveaux vieux de 5 j, un fichier neuf tout au fond ; f.txt (2 j).
+fn arbre_dates(d: &Path) {
+    let a = d.join("A");
+    std::fs::create_dir_all(a.join("sub")).unwrap();
+    std::fs::write(a.join("old.txt"), b"x").unwrap();
+    std::fs::write(a.join("sub").join("recent.txt"), b"x").unwrap();
+    std::fs::create_dir(d.join("B")).unwrap();
+    let mut fond = d.join("deep");
+    for i in 1..=10 {
+        fond = fond.join(format!("l{i}"));
+    }
+    std::fs::create_dir_all(&fond).unwrap();
+    std::fs::write(fond.join("neuf.txt"), b"x").unwrap();
+    std::fs::write(d.join("f.txt"), b"x").unwrap();
+    vieillir(&a.join("old.txt"), 10 * JOUR);
+    vieillir(&a.join("sub").join("recent.txt"), 30);
+    vieillir(&a.join("sub"), 5 * JOUR);
+    vieillir(&a, 5 * JOUR);
+    vieillir(&d.join("B"), 6 * JOUR);
+    let mut p = fond.clone();
+    while p != *d {
+        vieillir(&p, 5 * JOUR);
+        p = p.parent().unwrap().to_path_buf();
+    }
+    vieillir(&d.join("f.txt"), 2 * JOUR);
+}
+
+#[test]
+fn date_des_dossiers_recursive() {
+    use crate::dates::{plus_recent, BUDGET};
+    use std::time::{Duration, Instant, SystemTime};
+    let d = tmpdir("dates");
+    arbre_dates(&d);
+    let age = |p: &Path| plus_recent(p, Instant::now() + BUDGET, &|| false).map(|t| SystemTime::now().duration_since(t).unwrap_or_default());
+    // le fichier de 30 s, deux niveaux plus bas, l'emporte sur la date du dossier (5 j)
+    let a = age(&d.join("A")).unwrap();
+    assert!(a >= Duration::from_secs(25) && a < Duration::from_secs(120), "A : {a:?}");
+    // dossier vide : pas de date de contenu (la sienne sera affichée)
+    assert_eq!(age(&d.join("B")), None);
+    // au-delà de la profondeur limite, le fichier neuf n'est pas vu
+    let p = age(&d.join("deep")).unwrap();
+    assert!(p > Duration::from_secs(4 * JOUR), "deep : {p:?}");
+    // calcul annulé : rien
+    assert_eq!(plus_recent(&d.join("A"), Instant::now() + BUDGET, &|| true), None);
+    // budget épuisé : le premier niveau est lu quand même (date partielle, jamais bloquant)
+    let partiel = plus_recent(&d.join("A"), Instant::now(), &|| false).unwrap();
+    assert!(SystemTime::now().duration_since(partiel).unwrap() > Duration::from_secs(4 * JOUR));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// Fait tourner l'appli complète sans fenêtre (règle n° 0) jusqu'à `fini`, au plus 10 s.
+fn tourner(ctx: &egui::Context, app: &mut crate::app::App, fini: impl Fn(&crate::app::App) -> bool) {
+    let t0 = std::time::Instant::now();
+    loop {
+        let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))), ..Default::default() };
+        let mut out = ctx.run_ui(raw, |ui| {
+            app.tick();
+            app.draw(ui);
+            app.apply_actions();
+        });
+        out.textures_delta.clear();
+        if fini(app) || t0.elapsed().as_secs() > 10 {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn noms_affiches(app: &crate::app::App) -> Vec<String> {
+    let t = app.tab();
+    (0..t.view.len()).filter_map(|i| t.entry(i).map(|e| e.name.clone())).collect()
+}
+
+#[test]
+fn tri_par_date_melange_et_retenu_par_dossier() {
+    use crate::app::{Action, Sort};
+    unsafe { std::env::set_var("SOCLE_TEST", "1") };
+    let d = tmpdir("tri-date");
+    arbre_dates(&d);
+    let ctx = egui::Context::default();
+    let s = crate::app::Settings { tabs: vec![d.clone()], global_index: false, auto_update: false, folder_sizes: false, ..Default::default() };
+    let mut app = crate::app::App::new(&ctx, s);
+    // date de A = celle de recent.txt, arrivée en arrière-plan
+    tourner(&ctx, &mut app, |a| a.tab().entries.iter().any(|e| e.name == "A" && a.date_of(e).is_some_and(|t| t.elapsed().unwrap_or_default().as_secs() < 3600)));
+    assert_eq!(noms_affiches(&app), ["A", "B", "deep", "f.txt"], "par nom : dossiers d'abord");
+    app.actions.push(Action::Sort(Sort::Modified));
+    tourner(&ctx, &mut app, |a| a.sort_for(&d).0 == Sort::Modified && !a.tab().view_dirty);
+    tourner(&ctx, &mut app, |_| true);
+    // par date : mélangés, le plus récent en haut (A 30 s, f.txt 2 j, deep 5 j, B 6 j)
+    assert_eq!(noms_affiches(&app), ["A", "f.txt", "deep", "B"]);
+    // tri retenu pour ce dossier seulement
+    assert_eq!(app.sort_for(&d), (Sort::Modified, false));
+    assert_eq!(app.sort_for(&d.join("A")), (Sort::Name, true));
+    assert_eq!(app.sort_for(Path::new(&d.to_string_lossy().to_uppercase())), (Sort::Modified, false), "insensible à la casse");
+    // Téléchargements : date décroissante par défaut
+    if let Some(t) = dirs::download_dir() {
+        assert_eq!(app.sort_for(&t), (Sort::Modified, false));
+    }
+    // 2e clic : date croissante, toujours mélangés
+    app.actions.push(Action::Sort(Sort::Modified));
+    tourner(&ctx, &mut app, |a| a.sort_for(&d).1);
+    tourner(&ctx, &mut app, |_| true);
+    assert_eq!(noms_affiches(&app), ["B", "deep", "f.txt", "A"]);
+    // les réglages gardent le choix (relu au prochain lancement)
+    let json = serde_json::to_string(&app.s).unwrap();
+    let relu: crate::app::Settings = serde_json::from_str(&json).unwrap();
+    assert_eq!(relu.sorts.values().next(), Some(&(Sort::Modified, true)));
+    drop(app);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn afficher_dans_le_dossier_selectionne_et_defile() {
+    use crate::app::Action;
+    unsafe { std::env::set_var("SOCLE_TEST", "1") };
+    let d = tmpdir("reveal");
+    let many = d.join("many");
+    std::fs::create_dir(&many).unwrap();
+    for i in 0..300 {
+        std::fs::write(many.join(format!("f{i:03}.txt")), b"x").unwrap();
+    }
+    let ctx = egui::Context::default();
+    let s = crate::app::Settings { tabs: vec![d.clone()], global_index: false, auto_update: false, folder_sizes: false, preview: false, ..Default::default() };
+    let mut app = crate::app::App::new(&ctx, s);
+    tourner(&ctx, &mut app, |a| !a.tab().loading && !a.tab().entries.is_empty());
+    let row = |app: &crate::app::App| {
+        let t = app.tab();
+        let i = t.view_index_of(t.cursor.as_ref().unwrap()).unwrap() as f32;
+        let h = t.view.len() as f32;
+        (i, h, t.scroll_offset, t.view_h)
+    };
+    let visible_au_milieu = |app: &crate::app::App, cible: &Path| {
+        let t = app.tab();
+        assert_eq!(t.selected.iter().collect::<Vec<_>>(), [cible], "sélectionné");
+        assert_eq!(t.revealed.as_ref().map(|r| r.0.as_path()), Some(cible), "surligné");
+        let (i, _, off, vh) = row(app);
+        // la ligne est dans la zone visible, près du milieu
+        let rf = (off + vh / 2.0) / (i + 0.5);
+        assert!(off > 0.0, "la liste a défilé (offset {off})");
+        assert!(rf > 15.0 && rf < 60.0, "ligne {i} au milieu : offset {off}, hauteur {vh}, {rf} pt par ligne");
+    };
+    // 1. dossier pas encore affiché (comme la ligne de commande /select) : chargé puis montré
+    let cible = many.join("f250.txt");
+    app.actions.push(Action::ShowInFolder(cible.clone()));
+    tourner(&ctx, &mut app, |a| a.tab().scroll_offset > 0.0);
+    tourner(&ctx, &mut app, |_| true);
+    visible_au_milieu(&app, &cible);
+    // 2. dossier déjà affiché (chemin du Shell, SHOpenFolderAndSelectItems) : défile aussi
+    let cible = many.join("f120.txt");
+    let avant = app.tab().scroll_offset;
+    app.actions.push(Action::ShowInFolder(cible.clone()));
+    tourner(&ctx, &mut app, |a| a.tab().scroll_offset != avant);
+    tourner(&ctx, &mut app, |_| true);
+    visible_au_milieu(&app, &cible);
+    // 3. message d'une 2ᵉ instance ou du Shell (boîte de réception), casse différente
+    let cible = many.join("f010.txt");
+    app.inbox_tx.send(cible.to_string_lossy().to_uppercase()).unwrap();
+    tourner(&ctx, &mut app, |a| a.tab().cursor.as_ref().is_some_and(|c| c.to_string_lossy().to_lowercase().ends_with("f010.txt")));
+    tourner(&ctx, &mut app, |_| true);
+    let t = app.tab();
+    let (i, _, off, vh) = row(&app);
+    assert!(t.revealed.is_some() && i * 20.0 >= off - 40.0 && i * 20.0 <= off + vh, "f010 visible : ligne {i}, offset {off}");
+    assert_eq!(app.tabs.len(), 1, "même dossier : pas de nouvel onglet");
+    drop(app);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn ligne_de_commande_select() {
+    use crate::app::arg_path;
+    let a = |v: &[&str]| arg_path(v.iter().map(|s| s.to_string()));
+    assert_eq!(a(&[r"C:\Users\x\a b.txt"]).as_deref(), Some(r"C:\Users\x\a b.txt"));
+    assert_eq!(a(&[r"/select,C:\Users\x\a b.txt"]).as_deref(), Some(r"C:\Users\x\a b.txt"));
+    assert_eq!(a(&[r#"/SELECT,"C:\x\f.txt""#]).as_deref(), Some(r"C:\x\f.txt"));
+    assert_eq!(a(&["/select", r"C:\x\f.txt"]).as_deref(), Some(r"C:\x\f.txt"));
+    assert_eq!(a(&["--apres-maj", r#"C:""#]).as_deref(), Some("C:"));
+    assert_eq!(a(&["/select,"]), None);
+    assert_eq!(a(&[r"C:\Été\ü"]).as_deref(), Some(r"C:\Été\ü"), "pas de coupure au milieu d'un caractère");
+    assert_eq!(a(&[]), None);
+}
+
+/// Capture : tri par date mélangé, date récursive des dossiers, ligne montrée par « Afficher
+/// dans le dossier », roue dentée de la barre. `cargo test capture_afficher -- --ignored`
+#[test]
+#[ignore]
+fn capture_afficher() {
+    let outdir = PathBuf::from(std::env::var("CAPTURE_DIR").unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()));
+    let d = tmpdir("capture-afficher");
+    arbre_dates(&d);
+    for i in 0..60 {
+        let p = d.join(format!("document {i:02}.pdf"));
+        std::fs::write(&p, b"x").unwrap();
+        set_age(&p, 60 * (i + 3));
+    }
+    let s = crate::app::Settings { tabs: vec![d.clone()], global_index: false, auto_update: false, folder_sizes: false, preview: false, ..Default::default() };
+    let cible = d.join("document 40.pdf");
+    let d2 = d.clone();
+    capture_png(&outdir.join("afficher-dans-le-dossier.png"), s, 1200, 700, move |app, n| {
+        if n == 0 {
+            app.s.sorts.insert(d2.to_string_lossy().to_lowercase(), (crate::app::Sort::Modified, false));
+        }
+        if n == 6 {
+            app.actions.push(crate::app::Action::ShowInFolder(cible.clone()));
+        }
+    }, |app| app.tab().revealed.is_some() && app.tab().scroll_offset > 0.0);
+    let _ = std::fs::remove_dir_all(&d);
 }
