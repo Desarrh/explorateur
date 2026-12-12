@@ -64,6 +64,8 @@ impl App {
             c("synchro-rejoindre", tr!("Rejoindre un dossier avec une invitation"), tr!("Synchro"), "", Icon::Download).enabled(self.s.sync),
             c("envoyer-lien", tr!("Envoyer la sélection par lien"), tr!("Partage"), "", Icon::Link).enabled(!self.tab().selection().is_empty()),
             c("mes-liens", tr!("Mes liens d’envoi"), tr!("Partage"), "", Icon::Link),
+            c("tel-envoyer", tr!("Envoyer la sélection vers le téléphone"), tr!("Partage"), "", Icon::Upload).enabled(!self.tab().selection().is_empty()),
+            c("tel-recevoir", tr!("Recevoir des fichiers du téléphone ici"), tr!("Partage"), "", Icon::Download).enabled(!crate::recents::is_recents(&self.tab().path)),
             c("maj", tr!("Vérifier les mises à jour"), tr!("Outils"), "", Icon::Download),
             c("aide", tr!("Raccourcis clavier"), tr!("Outils"), "F1", Icon::Keyboard),
             c("palette", tr!("Palette de commandes"), tr!("Outils"), "Ctrl+K", Icon::Command),
@@ -189,6 +191,8 @@ impl App {
             "synchro-rejoindre" => Action::Sync(crate::synchro_ui::SyncAct::Join),
             "envoyer-lien" => Action::Share(crate::partage_ui::ShareAct::New(sel)),
             "mes-liens" => Action::Share(crate::partage_ui::ShareAct::List),
+            "tel-envoyer" => Action::Telephone(crate::telephone::Mode::Envoi(sel)),
+            "tel-recevoir" => Action::Telephone(crate::telephone::Mode::Reception(cur)),
             "maj" => Action::CheckUpdate,
             "aide" => {
                 self.show_help = true;

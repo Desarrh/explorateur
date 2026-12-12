@@ -23,6 +23,8 @@ mod sysicons;
 mod spacemap;
 mod synchro;
 mod synchro_ui;
+mod telephone;
+mod telephone_ui;
 #[cfg(test)]
 mod tests;
 mod thumbs;

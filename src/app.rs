@@ -363,6 +363,7 @@ pub enum Action {
     ShowInFolder(PathBuf),
     Sync(crate::synchro_ui::SyncAct),
     Share(crate::partage_ui::ShareAct),
+    Telephone(crate::telephone::Mode),
     /// Corbeille pour des chemins précis (carte de l'espace).
     TrashPaths(Vec<PathBuf>),
     SelectAll,
@@ -558,6 +559,8 @@ pub struct App {
     pub share: crate::partage_ui::ShareState,
     /// Coffre (notes et fichiers chiffrés) : fenêtre et saisies ; le contenu est dans `coffre::OUVERT`.
     pub coffre: crate::coffre_ui::CoffreUi,
+    /// Transfert avec un téléphone (fenêtre et lien en cours ; fermer arrête le lien).
+    pub telephone: Option<crate::telephone_ui::TelWin>,
     /// Fenêtre principale (Windows Hello s'y rattache), 0 sans fenêtre.
     pub hwnd: isize,
     /// Habillage : fond, verre, palette adaptée au fond (la palette `pal` en est tirée à chaque image).
@@ -719,6 +722,7 @@ impl App {
             sync: Default::default(),
             share: Default::default(),
             coffre: Default::default(),
+            telephone: None,
             hwnd: 0,
             hab,
             apparence_ouverte: false,
@@ -2468,6 +2472,7 @@ impl App {
             }
             Action::Sync(a) => self.sync_apply(a),
             Action::Share(a) => self.share_apply(a),
+            Action::Telephone(m) => self.telephone_ouvrir(m),
             Action::ShowInFolder(p) => {
                 if let Some(parent) = p.parent() {
                     let parent = parent.to_path_buf();

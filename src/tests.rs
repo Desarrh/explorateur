@@ -1692,6 +1692,26 @@ fn capture_partage() {
     }
 }
 
+/// Fenêtre « Téléphone » (envoi et réception). Mode test : le lien écoute sur 127.0.0.1.
+/// `CAPTURE_DIR=<dossier> cargo test --release capture_telephone -- --ignored`
+#[test]
+#[ignore]
+fn capture_telephone() {
+    use crate::telephone::Mode;
+    let outdir = PathBuf::from(std::env::var("CAPTURE_DIR").unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()));
+    let d = tmpdir("capture-telephone");
+    std::fs::write(d.join("photo-vacances.jpg"), b"x").unwrap();
+    for (name, envoi) in [("telephone-envoi", true), ("telephone-reception", false)] {
+        let s = crate::app::Settings { tabs: vec![d.clone()], global_index: false, auto_update: false, ..Default::default() };
+        let d2 = d.clone();
+        capture_png(&outdir.join(format!("{name}.png")), s, 1100, 760, move |app, n| {
+            if n == 0 {
+                app.telephone_ouvrir(if envoi { Mode::Envoi(vec![d2.join("photo-vacances.jpg"), d2.clone()]) } else { Mode::Reception(d2.clone()) });
+            }
+        }, |_| true);
+    }
+}
+
 /// Issue #1 : dépôt depuis une autre appli (la décision ; le dépôt OLE réel est dans
 /// `shellwin::banc_depot`, les touches réelles ne peuvent pas être simulées).
 #[test]

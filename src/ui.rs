@@ -78,6 +78,7 @@ impl App {
         self.draw_sync_windows(ui);
         self.draw_share_windows(ui);
         self.draw_coffre(ui);
+        self.draw_telephone(ui);
         self.draw_name_prompt(ui);
         self.draw_palette_and_help(ui);
         self.draw_batch(ui);
@@ -734,6 +735,10 @@ impl App {
                 ui.close();
             }
             ui.separator();
+            if !crate::recents::is_recents(&cur) && ui.button(tr!("Recevoir depuis le téléphone…")).on_hover_text(tr!("Code QR à scanner : le téléphone envoie photos et fichiers dans ce dossier, par le Wi-Fi.")).clicked() {
+                acts.push(Action::Telephone(crate::telephone::Mode::Reception(cur.clone())));
+                ui.close();
+            }
             if ui.button(tr!("Ouvrir Claude Code ici")).clicked() {
                 acts.push(Action::ClaudeHere(cur.clone()));
                 ui.close();
@@ -1254,6 +1259,10 @@ impl App {
             }
             self.sync_menu(ui, &e.path, e.is_dir, acts);
             self.share_menu(ui, &targets, acts);
+            if ui.button(tr!("Envoyer vers le téléphone…")).on_hover_text(tr!("Code QR à scanner : le téléphone télécharge par le Wi-Fi, sans Internet.")).clicked() {
+                acts.push(Action::Telephone(crate::telephone::Mode::Envoi(targets.clone())));
+                ui.close();
+            }
             if ui.button(tr!("Afficher dans l’Explorateur Windows")).clicked() {
                 acts.push(Action::Reveal(e.path.clone()));
                 ui.close();
