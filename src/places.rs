@@ -377,11 +377,11 @@ impl App {
                 let inner = Rect::from_min_max(m.min + vec2(8.0, 16.0), m.max - vec2(8.0, 14.0));
                 let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(inner));
                 let ui = &mut ui;
-                // nom de l'appli (carré d'accent + titre)
+                // nom de l'appli (icône + titre)
                 let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
                 let tile = Rect::from_min_size(pos2(head.left() + 8.0, head.top()), vec2(30.0, 30.0));
-                ui.painter().rect_filled(tile, CornerRadius::same(8), p.accent);
-                crate::ui::paint_icon(ui, tile.center(), 17.0, Icon::Folder, p.on_accent);
+                let tex = logo_texture(ui.ctx(), (tile.width() * ui.ctx().pixels_per_point()).round() as u32);
+                ui.painter().image(tex.id(), tile, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 ui.painter().text(pos2(tile.right() + 10.0, tile.center().y), egui::Align2::LEFT_CENTER, "Explorateur", FontId::new(16.0, socle::theme::bold()), p.text);
                 ui.add_space(11.0);
                 // Bureau / Dev : la vue, tout en haut
@@ -711,4 +711,20 @@ pub enum PlaceAction {
     GroupRename(usize),
     GroupDelete(usize),
     GroupMove(usize, usize),
+}
+
+/// Logo du panneau : l'icône de l'appli (carte en verre), réduite une fois à la taille exacte en pixels.
+fn logo_texture(ctx: &egui::Context, px: u32) -> egui::TextureHandle {
+    let id = egui::Id::unique("explorateur-logo");
+    let px = px.clamp(16, 128);
+    if let Some((n, t)) = ctx.data(|d| d.get_temp::<(u32, egui::TextureHandle)>(id))
+        && n == px
+    {
+        return t;
+    }
+    let img = image::load_from_memory(include_bytes!("../assets/icon128.png")).map(|i| i.to_rgba8()).unwrap_or_else(|_| image::RgbaImage::new(1, 1));
+    let img = image::imageops::resize(&img, px, px, image::imageops::FilterType::Lanczos3);
+    let tex = ctx.load_texture("explorateur-logo", egui::ColorImage::from_rgba_unmultiplied([px as usize, px as usize], img.as_raw()), egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, (px, tex.clone())));
+    tex
 }
