@@ -499,6 +499,12 @@ pub fn capture_png(
         };
         let mut o = ctx.run_ui(raw, |ui| {
             app.tick();
+            // disques fictifs : jamais ceux de la machine dans une capture
+            let go = 1u64 << 30;
+            app.drives = vec![
+                crate::fsx::Drive { root: PathBuf::from(r"C:\"), fixed: true, label: "System".into(), total: 476 * go, free: 182 * go },
+                crate::fsx::Drive { root: PathBuf::from(r"D:\"), fixed: true, label: "Data".into(), total: 931 * go, free: 604 * go },
+            ];
             app.draw(ui);
             app.apply_actions();
         });
@@ -2124,4 +2130,168 @@ fn capture_afficher() {
         }
     }, |app| app.tab().revealed.is_some() && app.tab().scroll_offset > 0.0);
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Captures de la documentation du dépôt central (anglais, données inventées) :
+/// `CAPTURE_LANG=en CAPTURE_PPP=1.25 CAPTURE_ROOT=<dossier vide> CAPTURE_DIR=<sortie> cargo test --release capture_doc -- --ignored`
+#[test]
+#[ignore]
+fn capture_doc() {
+    use image::{Rgb, RgbImage};
+    let outdir = PathBuf::from(std::env::var("CAPTURE_DIR").unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()));
+    let root = match std::env::var("CAPTURE_ROOT") {
+        Ok(r) => {
+            let r = PathBuf::from(r);
+            let _ = std::fs::remove_dir_all(&r);
+            std::fs::create_dir_all(&r).unwrap();
+            r
+        }
+        Err(_) => tmpdir("capture-doc"),
+    };
+    let w = |rel: &str, body: &[u8], mins: u64| {
+        let p = root.join(rel.replace('/', "\\"));
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, body).unwrap();
+        set_age(&p, mins);
+    };
+    let junk = |n: usize| vec![7u8; n];
+    // photos synthétiques (dégradés + soleil), jamais de vraies images
+    for (i, name) in ["trip-lisbon-01", "trip-lisbon-02", "beach-day", "market", "sunset-view", "old-town", "harbour", "family-lunch"].iter().enumerate() {
+        let mut im = RgbImage::new(480, 320);
+        let t = i as f32 / 8.0;
+        for (x, y, px) in im.enumerate_pixels_mut() {
+            let v = y as f32 / 320.0;
+            let (cx, cy) = (120.0 + 40.0 * i as f32, 90.0 + 10.0 * (i % 3) as f32);
+            let d = (((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt() / 40.0).min(1.0);
+            let sky = [(40.0 + 160.0 * t + 60.0 * v) as u8, (60.0 + 80.0 * v) as u8, (150.0 - 70.0 * v + 60.0 * t) as u8];
+            let hill = (y as f32) > 200.0 + 25.0 * ((x as f32 / 60.0 + i as f32).sin());
+            *px = if hill { Rgb([30 + 10 * i as u8, 60, 50]) } else if d < 1.0 { Rgb([250, 220, 140]) } else { Rgb(sky) };
+        }
+        let p = root.join("Photos").join(format!("{name}.jpg"));
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        im.save(&p).unwrap();
+        set_age(&p, 60 * (i as u64 * 7 + 5));
+    }
+    w("Documents/Budget 2026.xlsx", &junk(48_000), 60 * 3);
+    w("Documents/Q3 report.docx", &junk(210_000), 60 * 26);
+    w("Documents/Meeting notes.pdf", &junk(380_000), 60 * 50);
+    w("Documents/notes.md", b"# Notes\n\n- Call the bank about the new card\n- Book flights to Lisbon (May)\n- Send Q3 report to Sam\n\n## Ideas\n\n1. Weekend hike near the lake\n2. Learn to bake sourdough\n", 60 * 2);
+    w("Documents/Resume - Alex.docx", &junk(64_000), 60 * 24 * 12);
+    w("Documents/Invoice 0412.pdf", &junk(120_000), 60 * 24 * 3);
+    w("Documents/Contracts/Lease agreement.pdf", &junk(900_000), 60 * 24 * 40);
+    w("Documents/Taxes/2025 return.pdf", &junk(700_000), 60 * 24 * 90);
+    w("Downloads/setup-installer.exe", &junk(25_000_000), 60 * 5);
+    w("Downloads/holiday-photos.zip", &junk(120_000_000), 60 * 30);
+    w("Downloads/Conference slides.pptx", &junk(8_000_000), 60 * 24 * 2);
+    w("Music/Playlists/Focus.m3u", &junk(900), 60 * 24 * 7);
+    w("Music/Albums/Night Drive/01 Intro.flac", &junk(30_000_000), 60 * 24 * 20);
+    w("Music/Albums/Night Drive/02 Highway.flac", &junk(34_000_000), 60 * 24 * 20);
+    w("Videos/Holiday 2025.mp4", &junk(240_000_000), 60 * 24 * 60);
+    w("Videos/Screen recording.mp4", &junk(80_000_000), 60 * 24 * 5);
+    w("Projects/budget-tracker/app.py", b"print('budget')\n", 60 * 24 * 9);
+    w("Projects/recipe-box/index.html", b"<h1>Recipes</h1>\n", 60 * 24 * 14);
+    for d in ["Desktop", "Pictures"] {
+        std::fs::create_dir_all(root.join(d)).unwrap();
+    }
+    // dépôt git inventé pour la vue Dev
+    let repo = root.join("Projects").join("weather-app");
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    git_t(&repo, &["init", "-q"]);
+    std::fs::write(repo.join("src").join("forecast.py"), "def forecast(city):\n    return {\"city\": city, \"temp\": 18}\n").unwrap();
+    std::fs::write(repo.join("README.md"), "# weather-app\n\nA tiny forecast CLI.\n").unwrap();
+    git_t(&repo, &["add", "-A"]);
+    git_t(&repo, &["commit", "-q", "-m", "Initial commit"]);
+    let repo_root = PathBuf::from(git_t(&repo, &["rev-parse", "--show-toplevel"]).trim().replace('/', "\\"));
+    let quick = vec![
+        crate::places::QuickItem { name: "Bureau".into(), path: root.join("Desktop") },
+        crate::places::QuickItem { name: "Documents".into(), path: root.join("Documents") },
+        crate::places::QuickItem { name: "Téléchargements".into(), path: root.join("Downloads") },
+        crate::places::QuickItem { name: "Images".into(), path: root.join("Photos") },
+        crate::places::QuickItem { name: "Musique".into(), path: root.join("Music") },
+        crate::places::QuickItem { name: "Vidéos".into(), path: root.join("Videos") },
+    ];
+    let fond = socle::theme::fond::Fond {
+        source: socle::theme::fond::Source::Image { chemin: PathBuf::from(r"C:\Dev\suite\demo\fond.jpg") },
+        flou: 0.12,
+        voile: 0.08,
+        verre: 0.4,
+        ..Default::default()
+    };
+    let mk = |tab: PathBuf, f: &dyn Fn(&mut crate::app::Settings)| {
+        let mut apparence = socle::theme::Apparence::default();
+        apparence.fond = Some(fond.clone());
+        apparence.accent = socle::theme::ModeAccent::Appli;
+        apparence.taille_texte = 1.0;
+        let mut s = crate::app::Settings {
+            langue: "en".into(),
+            tabs: vec![tab],
+            dark: Some(true),
+            preview: true,
+            quick_custom: Some(quick.clone()),
+            pin_groups: vec![crate::places::PinGroup {
+                name: "Projects".into(),
+                paths: vec![root.join("Projects").join("weather-app"), root.join("Projects").join("budget-tracker"), root.join("Projects").join("recipe-box")],
+                collapsed: false,
+            }],
+            global_index: false,
+            auto_update: false,
+            folder_sizes: false,
+            apparence,
+            ..Default::default()
+        };
+        f(&mut s);
+        s
+    };
+    let (w_, h_) = (1600, 1000);
+    // 1. liste + aperçu
+    let notes = root.join("Documents").join("notes.md");
+    capture_png(&outdir.join("explorateur-main.png"), mk(root.join("Documents"), &|s| s.sort = crate::app::Sort::Modified), w_, h_, move |app, n| {
+        if n == 6 {
+            app.actions.push(crate::app::Action::SelectOnly(notes.clone()));
+        }
+    }, |app| app.hab.avec_image() && app.tab().view.len() >= 7);
+    // 2. grille de miniatures
+    let pic = root.join("Photos").join("beach-day.jpg");
+    capture_png(&outdir.join("explorateur-grid.png"), mk(root.join("Photos"), &|s| s.grid = true), w_, h_, move |app, n| {
+        if n == 6 {
+            app.actions.push(crate::app::Action::SelectOnly(pic.clone()));
+        }
+    }, |app| app.hab.avec_image() && app.tab().view.len() >= 8);
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    // 3. carte de l'espace disque
+    capture_png(&outdir.join("explorateur-map.png"), mk(root.clone(), &|s| {
+        s.space_map = true;
+        s.preview = false;
+    }), w_, h_, |_, _| {}, |app| {
+        app.hab.avec_image() && app.sizes.pending_count() == 0 && app.space_maps.values().any(|m| m.tree.as_ref().map(|t| t.size > 30_000_000).unwrap_or(false))
+    });
+    // 4. vue Dev : une passe d'agent avec son diff
+    let (r2, d2) = (repo_root.clone(), repo.clone());
+    let mut stage = 0;
+    capture_png(&outdir.join("explorateur-dev.png"), mk(repo.clone(), &|s| s.dev = true), w_, h_, move |app, _| {
+        use crate::app::Act;
+        if stage == 0 && app.repo.is_some() && app.bursts.snapshot_of(&r2).is_some() {
+            std::fs::write(d2.join("src").join("forecast.py"), "def forecast(city, days=3):\n    return [{\"city\": city, \"day\": d, \"temp\": 18 + d} for d in range(days)]\n").unwrap();
+            std::fs::write(d2.join("src").join("cli.py"), "import sys\nfrom forecast import forecast\n\nprint(forecast(sys.argv[1]))\n").unwrap();
+            std::fs::write(d2.join("README.md"), "# weather-app\n\nA tiny forecast CLI.\n\nUsage: python src/cli.py Lisbon\n").unwrap();
+            app.bursts.record(&r2, "src/forecast.py".into(), Act::Modified);
+            app.bursts.record(&r2, "src/cli.py".into(), Act::Created);
+            app.bursts.record(&r2, "README.md".into(), Act::Modified);
+            let id = app.bursts.list[0].id;
+            app.burst_expanded.insert(id);
+            app.actions.push(crate::app::Action::BurstView(id));
+            stage = 1;
+        }
+    }, |app| app.hab.avec_image() && app.burst_diff.as_ref().map(|d| !d.1.is_empty()).unwrap_or(false) && app.repo.as_ref().is_some_and(|r| !r.changes.is_empty()));
+    // 5. palette de commandes
+    capture_png(&outdir.join("explorateur-palette.png"), mk(root.join("Documents"), &|_| {}), w_, h_, |app, n| {
+        if n >= 10 && !app.palette.is_open() {
+            app.palette.open_with("");
+        }
+    }, |app| app.hab.avec_image() && app.palette.is_open() && app.tab().view.len() >= 7);
+    // 6. apparence
+    capture_png(&outdir.join("explorateur-appearance.png"), mk(root.join("Documents"), &|_| {}), w_, h_, |app, _| {
+        app.apparence_ouverte = true;
+    }, |app| app.hab.avec_image() && app.tab().view.len() >= 7);
+    let _ = std::fs::remove_dir_all(&root);
 }
