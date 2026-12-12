@@ -618,17 +618,23 @@ mod tests {
 
     /// Le vrai `SHOpenFolderAndSelectItems` (issue #2), sur une fenêtre « message seulement » qui
     /// montre déjà le dossier : Windows la trouve, n'ouvre rien, et doit sélectionner le fichier
-    /// vite (la 0.3.3 échouait ici en `E_NOINTERFACE`). Garde-fou : sans fenêtre trouvée d'abord,
+    /// vite (la 0.3.3 échouait ici en `E_NOINTERFACE`). 10 appels d'affilée depuis un fil STA qui
+    /// pompe les messages (comme Chrome et Edge), puis 10 depuis un fil MTA, un fichier chacun :
+    /// moins de 500 ms par appel et chaque fichier reçu. Garde-fou : sans fenêtre trouvée d'abord,
     /// on n'appelle pas Windows (il ouvrirait le dossier dans l'explorateur par défaut).
     #[test]
     fn shellwin_afficher_dans_le_dossier() {
+        use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
         use windows::Win32::UI::Shell::SHOpenFolderAndSelectItems;
+        use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PM_REMOVE, PeekMessageW};
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         // (pas dans %TEMP% : depuis un conteneur d'app, l'Explorateur Windows ne le verrait pas)
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("test-shellwin-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
-        let file = dir.join("à sélectionner.txt");
-        std::fs::write(&file, b"x").unwrap();
+        let files: Vec<PathBuf> = (1..=20).map(|i| dir.join(format!("à sélectionner {i}.txt"))).collect();
+        for f in &files {
+            std::fs::write(f, b"x").unwrap();
+        }
         let hwnd = unsafe {
             CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None)
         }
@@ -646,18 +652,51 @@ mod tests {
         let r = unsafe { reg.sw.FindWindowSW(&v, &VARIANT::default(), SWC_BROWSER, &mut h, SWFO_NEEDDISPATCH) };
         let _ = unsafe { VariantClear(&mut v) };
         assert!(r.is_ok() && h == hwnd.0 as i32, "garde-fou : fenêtre de test introuvable, Windows n'est pas appelé");
-        let pf = parse(&file).unwrap();
-        let child = unsafe { ILFindLastID(pf.0) } as *const ITEMIDLIST;
-        let t0 = std::time::Instant::now();
-        let hr = unsafe { SHOpenFolderAndSelectItems(pd.0, Some(&[child]), 0) };
-        let dt = t0.elapsed();
+        let mut results = Vec::new();
+        for (sta, chunk) in [(true, &files[..10]), (false, &files[10..])] {
+            let (dir, chunk) = (dir.clone(), chunk.to_vec());
+            let caller = std::thread::spawn(move || {
+                    let _ = unsafe { CoInitializeEx(None, if sta { COINIT_APARTMENTTHREADED } else { COINIT_MULTITHREADED }) };
+                    let pd = parse(&dir).unwrap();
+                    let out: Vec<_> = chunk
+                        .iter()
+                        .map(|f| {
+                            let pf = parse(f).unwrap();
+                            let child = unsafe { ILFindLastID(pf.0) } as *const ITEMIDLIST;
+                            let t0 = std::time::Instant::now();
+                            let hr = unsafe { SHOpenFolderAndSelectItems(pd.0, Some(&[child]), 0) };
+                            let dt = t0.elapsed().as_millis();
+                            let mut m = MSG::default();
+                            while unsafe { PeekMessageW(&mut m, None, 0, 0, PM_REMOVE) }.as_bool() {
+                                unsafe { DispatchMessageW(&m) };
+                            }
+                            (if sta { "STA" } else { "MTA" }, hr, dt)
+                        })
+                        .collect();
+                    unsafe { CoUninitialize() };
+                    out
+                });
+            // Le fil de la fenêtre pompe ses messages pendant l'appel, comme l'interface de l'app
+            // (Windows lui envoie des messages : sans pompe, l'appel attendrait sans fin).
+            while !caller.is_finished() {
+                let mut m = MSG::default();
+                while unsafe { PeekMessageW(&mut m, None, 0, 0, PM_REMOVE) }.as_bool() {
+                    unsafe { DispatchMessageW(&m) };
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            results.extend(caller.join().unwrap());
+        }
         drop(reg);
         let _ = unsafe { DestroyWindow(hwnd) };
         let got: Vec<PathBuf> = rx.try_iter().collect();
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(hr.is_ok(), "{hr:?}");
-        assert!(dt.as_millis() < 500, "{} ms", dt.as_millis());
-        assert!(got.len() == 1 && same(&got[0], &file), "{got:?}");
+        eprintln!("{results:?}");
+        for (i, (mode, hr, dt)) in results.iter().enumerate() {
+            assert!(hr.is_ok() && *dt < 500, "appel {} ({mode}) : {hr:?} en {dt} ms", i + 1);
+        }
+        assert_eq!(got.len(), files.len(), "{got:?}");
+        assert!(got.iter().zip(&files).all(|(g, f)| same(g, f)), "{got:?}");
     }
 
     /// Une inscription ne laisse aucune entrée « en attente » derrière elle : Windows attendrait
@@ -744,12 +783,17 @@ mod banc_lancement {
     }
 
     fn found(sw: &IShellWindows, dir: &Path) -> bool {
+        window_of(sw, dir) != 0
+    }
+
+    /// Fenêtre inscrite pour `dir` (0 si aucune).
+    fn window_of(sw: &IShellWindows, dir: &Path) -> i32 {
         let pd = parse(dir).unwrap();
         let mut v = pidl_variant(&pd).unwrap();
         let mut h = 0i32;
         let r = unsafe { sw.FindWindowSW(&v, &VARIANT::default(), SWC_BROWSER, &mut h, SWFO_NEEDDISPATCH) };
         let _ = unsafe { VariantClear(&mut v) };
-        r.is_ok() && h != 0
+        if r.is_ok() { h } else { 0 }
     }
 
     fn now_ms() -> u128 {
@@ -761,8 +805,39 @@ mod banc_lancement {
         let path = std::fs::canonicalize(exe).unwrap();
         let text = std::fs::read_to_string(journal).unwrap_or_default();
         for pid in text.lines().filter_map(|l| l.split("main pid=").nth(1)?.split(' ').next()?.parse::<u32>().ok()) {
-            kill_if(pid, &path);
+            close_if(pid, &path);
         }
+    }
+
+    /// Ferme proprement `pid` (WM_CLOSE à ses fenêtres : l'app retire son inscription du Shell)
+    /// seulement si c'est bien `exe` ; s'il traîne au-delà de 5 s, `kill_if`.
+    pub(super) fn close_if(pid: u32, exe: &Path) {
+        use windows_sys::Win32::Foundation::{CloseHandle, LPARAM, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE};
+        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, 0, pid) };
+        if h.is_null() {
+            return;
+        }
+        let mut buf = vec![0u16; 1024];
+        let mut n = buf.len() as u32;
+        let ok = unsafe { QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut n) } != 0
+            && std::fs::canonicalize(String::from_utf16_lossy(&buf[..n as usize])).ok().as_deref() == Some(exe);
+        if ok {
+            unsafe extern "system" fn each(w: windows_sys::Win32::Foundation::HWND, l: LPARAM) -> windows_sys::core::BOOL {
+                let mut p = 0u32;
+                unsafe { GetWindowThreadProcessId(w, &mut p) };
+                if p == l as u32 {
+                    unsafe { PostMessageW(w, WM_CLOSE, 0, 0) };
+                }
+                1
+            }
+            unsafe { EnumWindows(Some(each), pid as LPARAM) };
+            if unsafe { WaitForSingleObject(h, 5000) } != WAIT_OBJECT_0 {
+                kill_if(pid, exe);
+            }
+        }
+        unsafe { CloseHandle(h) };
     }
 
     #[test]
@@ -778,8 +853,16 @@ mod banc_lancement {
         let (a, b) = (base.join("A"), base.join("B dossier"));
         std::fs::create_dir_all(&a).unwrap();
         std::fs::create_dir_all(&b).unwrap();
-        let file = b.join("téléchargé.txt");
-        std::fs::write(&file, b"x").unwrap();
+        // BANC_APPELS=n : n appels d'affilée (un fichier chacun), comme des clics répétés dans
+        // Chrome ; BANC_STA=1 : depuis un fil STA qui pompe les messages (fil COM de Chrome) ;
+        // BANC_PIDL_ABSOLU=1 : élément en PIDL absolu, comme Chrome.
+        let n: usize = std::env::var("BANC_APPELS").ok().and_then(|v| v.parse().ok()).unwrap_or(10);
+        let sta = std::env::var_os("BANC_STA").is_some();
+        let absolu = std::env::var_os("BANC_PIDL_ABSOLU").is_some();
+        let files: Vec<PathBuf> = (1..=n).map(|i| b.join(format!("téléchargé {i}.txt"))).collect();
+        for f in &files {
+            std::fs::write(f, b"x").unwrap();
+        }
         let journal = base.join("journal.txt");
         let deja = std::env::var_os("BANC_DEJA_OUVERT").is_some();
         let ferme = std::env::var_os("BANC_FERME").is_some();
@@ -812,28 +895,79 @@ mod banc_lancement {
             }
         }
         let ready = if deja { found(&sw, &b) } else { (ferme || found(&sw, &a)) && !found(&sw, &b) };
-        let mut out = String::from("instance de test pas prête : Windows non appelé");
-        let mut dt = u128::MAX;
+        // BANC_REDUIT=1 : la fenêtre (cachée) de l'instance de test est réduite, sans activation.
+        if ready && !ferme && std::env::var_os("BANC_REDUIT").is_some() {
+            use windows::Win32::UI::WindowsAndMessaging::{SW_SHOWMINNOACTIVE, ShowWindow};
+            let h = window_of(&sw, if deja { &b } else { &a });
+            let _ = unsafe { ShowWindow(HWND(h as isize as *mut _), SW_SHOWMINNOACTIVE) };
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        let mut out = vec![String::from("instance de test pas prête : Windows non appelé")];
+        let mut times = Vec::new();
         if ready {
             let _ = unsafe { LockSetForegroundWindow(LSFW_LOCK) };
             let fg = unsafe { GetForegroundWindow() };
-            let (pd, pf) = (parse(&b).unwrap(), parse(&file).unwrap());
-            let child = unsafe { ILFindLastID(pf.0) } as *const ITEMIDLIST;
-            let t0 = now_ms();
-            let hr = unsafe { SHOpenFolderAndSelectItems(pd.0, Some(&[child]), 0) };
-            dt = now_ms() - t0;
-            std::thread::sleep(Duration::from_millis(300)); // (sélection notée au journal)
+            out = appels(&b, &files, sta, absolu, &mut times);
             let same_fg = fg == unsafe { GetForegroundWindow() };
             let _ = unsafe { LockSetForegroundWindow(LSFW_UNLOCK) };
-            out = format!("SHOpenFolderAndSelectItems : {hr:?} en {dt} ms (t0 = {t0}) ; premier plan inchangé : {same_fg}");
+            out.push(format!("premier plan inchangé : {same_fg}"));
         }
         restore();
         close_logged(&journal, &exe);
         let text = std::fs::read_to_string(&journal).unwrap_or_default();
+        let out = out.join("\n");
         eprintln!("{out}\njournal :\n{text}");
-        let selected = text.lines().any(|l| l.contains("sélection ") && l.contains("téléchargé.txt\"}"));
-        assert!(ready && dt < 500 && selected, "{out}");
+        let all_selected = files.iter().all(|f| {
+            let name = format!("{}\"}}", f.file_name().unwrap().to_string_lossy());
+            text.lines().any(|l| l.contains("sélection ") && l.contains(&name))
+        });
+        assert!(ready && times.len() == n && times.iter().all(|&t| t < 500) && all_selected, "{out}");
         assert!(pending_cookies(&sw, &a).is_empty() && pending_cookies(&sw, &b).is_empty(), "entrée en attente orpheline");
+    }
+
+    /// Appelle `SHOpenFolderAndSelectItems` pour chaque fichier, l'un après l'autre, sur un fil à
+    /// part (STA qui pompe les messages entre deux appels, ou MTA). Rend une ligne par appel.
+    fn appels(dir: &Path, files: &[PathBuf], sta: bool, absolu: bool, times: &mut Vec<u128>) -> Vec<String> {
+        let (dir, files) = (dir.to_path_buf(), files.to_vec());
+        let r = std::thread::spawn(move || {
+            use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
+            use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PM_REMOVE, PeekMessageW, TranslateMessage};
+            let _ = unsafe { CoInitializeEx(None, if sta { COINIT_APARTMENTTHREADED } else { COINIT_MULTITHREADED }) };
+            // BANC_PAUSE=ms entre deux appels (400 par défaut ; 0 : clics en rafale)
+            let pause: u64 = std::env::var("BANC_PAUSE").ok().and_then(|v| v.parse().ok()).unwrap_or(400);
+            let pump = |ms: u64| {
+                let t = Instant::now();
+                while t.elapsed() < Duration::from_millis(ms) {
+                    let mut m = MSG::default();
+                    while unsafe { PeekMessageW(&mut m, None, 0, 0, PM_REMOVE) }.as_bool() {
+                        unsafe {
+                            let _ = TranslateMessage(&m);
+                            DispatchMessageW(&m);
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            };
+            let mut lines = Vec::new();
+            let mut times = Vec::new();
+            for (i, f) in files.iter().enumerate() {
+                let (pd, pf) = (parse(&dir).unwrap(), parse(f).unwrap());
+                let child = if absolu { pf.0 as *const ITEMIDLIST } else { unsafe { ILFindLastID(pf.0) as *const ITEMIDLIST } };
+                let t0 = now_ms();
+                let hr = unsafe { SHOpenFolderAndSelectItems(pd.0, Some(&[child]), 0) };
+                let dt = now_ms() - t0;
+                times.push(dt);
+                lines.push(format!("appel {} ({}) : {hr:?} en {dt} ms", i + 1, if sta { "STA" } else { "MTA" }));
+                if sta { pump(pause) } else { std::thread::sleep(Duration::from_millis(pause)) }
+            }
+            if sta { pump(1000) } else { std::thread::sleep(Duration::from_millis(1000)) } // (dernières sélections notées)
+            unsafe { CoUninitialize() };
+            (lines, times)
+        })
+        .join()
+        .unwrap();
+        *times = r.1;
+        r.0
     }
 
     /// Termine `pid` seulement si c'est bien `exe` (même handle pour la vérification et l'arrêt).

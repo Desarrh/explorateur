@@ -146,6 +146,18 @@ mod imp {
         }
     }
 
+    /// Rouvre une fenêtre réduite sans l'activer (sans voler le premier plan). Depuis n'importe
+    /// quel fil, sans attendre celui de la fenêtre.
+    pub fn restore_no_activate(hwnd: isize) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, SW_SHOWNOACTIVATE, ShowWindowAsync};
+        let h = hwnd as windows_sys::Win32::Foundation::HWND;
+        unsafe {
+            if !h.is_null() && IsIconic(h) != 0 {
+                ShowWindowAsync(h, SW_SHOWNOACTIVATE);
+            }
+        }
+    }
+
     pub fn key_down(vk: i32) -> bool {
         unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk) < 0 }
     }

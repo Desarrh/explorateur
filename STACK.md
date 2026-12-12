@@ -403,16 +403,26 @@ le fichier est sélectionné à chaque fois. Un fichier passé en argument (ou p
 dans son dossier. Pas en mode test (sauf banc) ni depuis un conteneur. Non redirigé : `explorer.exe <chemin>` lancé
 directement.
 
+**Fenêtre réduite (issue #2, v0.7.4).** Réduite, la fenêtre n'a plus de surface : `paint` ne tourne plus, donc
+le dossier transmis par la 2ᵉ instance n'était ni ouvert ni inscrit, et Windows attendait 20 s (`E_ABORT`) à
+chaque « Afficher dans le dossier » d'un autre dossier — typiquement le 2ᵉ essai, une fois l'explorateur réduit.
+Le fil qui reçoit la 2ᵉ instance rouvre désormais la fenêtre sans l'activer (`winx::restore_no_activate`,
+`ShowWindowAsync`). Mesures (10 appels d'affilée, fil STA qui pompe comme Chrome ou MTA, PIDL relatif ou
+absolu) : fenêtre réduite sur un autre dossier 120–790 ms au 1er appel (lancement de la 2ᵉ instance), puis
+6–120 ms ; avant : 20 s à chaque appel. Si Windows trouve déjà la fenêtre, il lui envoie des messages : le fil de
+la fenêtre doit les pomper (le test le fait).
+
 **Bancs de l'intégration Windows** (ignorés par défaut, `cargo build --release` d'abord, depuis une session Claude :
-ils exigent le conteneur MSIX) : `banc_selection_lancement` (issue #2 ; `BANC_DEJA_OUVERT=1`, `BANC_FERME=1`),
+ils exigent le conteneur MSIX) : `banc_selection_lancement` (issue #2 ; `BANC_DEJA_OUVERT=1`, `BANC_FERME=1`, `BANC_REDUIT=1`,
+`BANC_STA=1`, `BANC_PIDL_ABSOLU=1`, `BANC_APPELS=n` (10), `BANC_PAUSE=ms` (400)),
 `banc_verbes_open_explore` et `banc_depot_ole_meme_disque` (issue #1), `banc_menage` (retire les entrées en
 attente orphelines des dossiers de banc). Règle n° 0 : instances `--test-hors-ecran` ; l'association de test
 n'est écrite que dans le registre virtualisé du conteneur (vérifié avant tout appel à Windows) ;
-`LockSetForegroundWindow` pendant l'appel ; instances fermées après vérification du chemin de l'exe. En mode
+`LockSetForegroundWindow` pendant l'appel ; instances fermées (WM_CLOSE, puis arrêt) après vérification du chemin de l'exe. En mode
 test, `EXPLORATEUR_BANC_SHELL=<journal>` active l'inscription et note ce que l'instance reçoit,
 `EXPLORATEUR_BANC_DEPOT=<fichier>` dépose ce fichier sur la fenêtre par son `IDropTarget` OLE (`shellwin::banc_drop`).
-Toujours actifs dans `cargo test` : le vrai `SHOpenFolderAndSelectItems` sur une fenêtre « message seulement »
-(< 500 ms, fichier reçu) et l'absence d'entrée orpheline.
+Toujours actifs dans `cargo test` : le vrai `SHOpenFolderAndSelectItems` sur une fenêtre « message seulement »,
+10 appels d'affilée depuis un fil STA puis 10 depuis un fil MTA (< 500 ms chacun, chaque fichier reçu) et l'absence d'entrée orpheline.
 
 **Conteneur MSIX** : tout ce que lance l'app Claude (commandes, `maj.ps1`) écrit ses nouveaux fichiers
 d'AppData dans `%LOCALAPPDATA%\Packages\Claude_…\LocalCache`, invisible pour l'utilisateur, et son registre

@@ -828,7 +828,7 @@ dependencies = [
 
 [[package]]
 name = "explorateur"
-version = "0.7.4"
+version = "0.7.5"
 dependencies = [
  "argon2",
  "bytemuck",

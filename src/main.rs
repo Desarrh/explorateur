@@ -282,9 +282,14 @@ impl ApplicationHandler<UserEvent> for Runner {
             }
             // Une 2ᵉ instance transmet son dossier par le tube du socle (< 1 ms, 0 % CPU au repos).
             if let Some(inst) = self.instance.take() {
-                let (tx, ctx) = (app.inbox_tx.clone(), self.ctx.clone());
+                let (tx, ctx, hwnd) = (app.inbox_tx.clone(), self.ctx.clone(), app.hwnd);
                 inst.listen(move |args| {
                     let _ = tx.send(args.into_iter().next().unwrap_or_default());
+                    // Réduite, la fenêtre ne se dessine plus, donc ne traite rien : « Afficher dans
+                    // le dossier » attendrait 20 s qu'elle s'inscrive pour ce dossier (issue #2).
+                    // On la rouvre sans l'activer ; le premier plan suit (sauf en mode test).
+                    #[cfg(windows)]
+                    winx::restore_no_activate(hwnd);
                     ctx.request_repaint();
                 });
             }
