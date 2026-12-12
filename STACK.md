@@ -298,8 +298,8 @@ Bouton de mode actif en sombre : `#2B4470` (`Palette::seg_on()` du socle, utilis
 clair rouge `#C0392B`, orange `#C2620F`, jaune `#9A7600`, vert `#2F7D3B`, turquoise `#0F7F78`, bleu `#2E62B8`, violet
 `#7A4BB0`, rose `#B83D78` ; sombre `#FF7B72`, `#FFA657`, `#E3C75C`, `#7EE787`, `#56D4C8`, `#79B8FF`, `#C3A1FF`,
 `#FF8BC4`. Menu clic droit : Renommer en `accent`, corbeille et suppression définitive en `del`. Sélection de texte : `accent` à 35 %.
-Le logo (`assets/icon.ico`, `assets/icon.png` 1024 px, `assets/icon64.png` pour la fenêtre) : dossier sur une carte en verre
-posée sur un paysage turquoise, chaque taille dessinée à part (générateur commun `C:\Dev\maquettes\icones\final.py`).
+Le logo (`assets/icon.ico`, `assets/icon.png` 1024 px, `assets/icon64.png` pour la fenêtre) : dossier en relief
+sur un paysage turquoise, chaque taille dessinée à part (icônes D2, `C:\Dev\maquettes\icones\final-D2\explorateur\` ; `assets/icon128.png` pour le logo du panneau).
 
 ### Typographie
 
