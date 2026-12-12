@@ -13,7 +13,7 @@
 
 use socle::tr;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -56,15 +56,69 @@ impl Drop for Serveur {
     }
 }
 
-/// Adresse IPv4 locale du PC sur son réseau (celle de la route par défaut), si elle est privée.
-/// Aucun paquet n'est envoyé : « connecter » un socket UDP choisit seulement la route.
+/// Adresse IPv4 du PC que le téléphone peut joindre : celle d'une carte Wi-Fi ou Ethernet active
+/// avec passerelle (une carte VPN ou virtuelle peut porter la route par défaut), de préférence
+/// celle de la route par défaut si c'en est une.
 pub fn ip_locale() -> Option<Ipv4Addr> {
+    choisir_ip(ip_route(), &ips_cartes())
+}
+
+fn choisir_ip(route: Option<Ipv4Addr>, cartes: &[Ipv4Addr]) -> Option<Ipv4Addr> {
+    match route {
+        Some(r) if cartes.contains(&r) => Some(r),
+        _ => cartes.first().copied().or(route),
+    }
+}
+
+/// Adresse de la route par défaut, si elle est privée. Aucun paquet n'est envoyé : « connecter »
+/// un socket UDP choisit seulement la route.
+fn ip_route() -> Option<Ipv4Addr> {
     let s = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
     s.connect((Ipv4Addr::new(10, 254, 254, 254), 9)).ok()?;
     match s.local_addr().ok()?.ip() {
         IpAddr::V4(ip) if ip.is_private() || ip.is_link_local() => Some(ip),
         _ => None,
     }
+}
+
+/// Adresses IPv4 privées des cartes Ethernet (6) et Wi-Fi (71) actives qui ont une passerelle.
+fn ips_cartes() -> Vec<Ipv4Addr> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+    let mut taille = 16 * 1024u32;
+    let mut buf: Vec<u64> = Vec::new();
+    for _ in 0..3 {
+        buf = vec![0u64; taille as usize / 8 + 1];
+        let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+        match unsafe { GetAdaptersAddresses(AF_INET as u32, flags, std::ptr::null(), buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH, &mut taille) } {
+            0 => break,
+            111 => continue, // ERROR_BUFFER_OVERFLOW : `taille` donne la bonne taille
+            _ => return Vec::new(),
+        }
+    }
+    let mut out = Vec::new();
+    let mut a = buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
+    while !a.is_null() {
+        let c = unsafe { &*a };
+        if matches!(c.IfType, 6 | 71) && c.OperStatus == IfOperStatusUp && !c.FirstGatewayAddress.is_null() {
+            let mut u = c.FirstUnicastAddress;
+            while !u.is_null() {
+                let sa = unsafe { (*u).Address.lpSockaddr };
+                if !sa.is_null() && unsafe { (*sa).sa_family } == AF_INET {
+                    let v = Ipv4Addr::from(u32::from_be(unsafe { (*(sa as *const SOCKADDR_IN)).sin_addr.S_un.S_addr }));
+                    if v.is_private() {
+                        out.push(v);
+                    }
+                }
+                u = unsafe { (*u).Next };
+            }
+        }
+        a = c.Next;
+    }
+    out
 }
 
 /// Le pair est-il sur le réseau local (ou la machine elle-même) ?
@@ -147,11 +201,10 @@ fn boucle(listener: TcpListener, st: Arc<Etat>) {
                     continue; // (fermée en sortant de portée)
                 }
                 st.actives.fetch_add(1, Ordering::SeqCst);
-                let st = st.clone();
                 let ok = std::thread::Builder::new().name("telephone-cnx".into()).spawn({
                     let st = st.clone();
                     move || {
-                        traiter(s, peer, &st);
+                        traiter(s, &st);
                         st.actives.fetch_sub(1, Ordering::SeqCst);
                     }
                 });
@@ -159,8 +212,7 @@ fn boucle(listener: TcpListener, st: Arc<Etat>) {
                     st.actives.fetch_sub(1, Ordering::SeqCst);
                 }
             }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
-            Err(_) => std::thread::sleep(Duration::from_millis(50)),
+            Err(_) => std::thread::sleep(Duration::from_millis(50)), // (rien en attente)
         }
     }
 }
@@ -240,11 +292,10 @@ fn nom_envoi(p: &Path) -> String {
     if p.is_dir() { format!("{n}.zip") } else { n }
 }
 
-fn traiter(s: TcpStream, peer: SocketAddr, st: &Etat) {
+fn traiter(s: TcpStream, st: &Etat) {
     let _ = s.set_nonblocking(false); // (Windows : hérité de l'écoute)
     let _ = s.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = s.set_write_timeout(Some(Duration::from_secs(30)));
-    let _ = peer;
     let Ok(clone) = s.try_clone() else { return };
     let mut r = BufReader::new(clone);
     let mut s = s;
@@ -383,11 +434,15 @@ fn envoyer(s: &mut TcpStream, p: &Path, st: &Etat) -> std::io::Result<bool> {
 
 /// Reçoit `n` octets dans `dossier` sous un nom nettoyé, sans jamais écraser.
 fn recevoir(r: &mut impl Read, dossier: &Path, nom: &str, n: u64, st: &Etat) -> std::io::Result<PathBuf> {
-    let propre: String = crate::coffre::nom_sur(nom).chars().take(150).collect();
+    let propre = crate::coffre::nom_sur(nom);
     let (base, ext) = match propre.rsplit_once('.') {
-        Some((b, e)) if !b.is_empty() => (b.to_string(), format!(".{e}")),
+        Some((b, e)) if !b.is_empty() && e.chars().count() <= 16 => (b.to_string(), format!(".{e}")),
         _ => (propre.clone(), String::new()),
     };
+    // 150 caractères au plus : on coupe le nom, jamais l'extension
+    let base: String = base.chars().take(150 - ext.chars().count()).collect::<String>().trim_end_matches(['.', ' ']).to_string();
+    let base = if base.is_empty() { tr!("fichier").to_string() } else { base };
+    let propre = format!("{base}{ext}");
     let mut i = 1;
     let (chemin, mut f) = loop {
         let c = dossier.join(if i == 1 { propre.clone() } else { format!("{base} ({i}){ext}") });
@@ -481,6 +536,13 @@ mod tests {
         assert!(!pair_local("8.8.8.8".parse().unwrap()) && !pair_local("2001:db8::1".parse().unwrap()));
         assert_eq!(decoder("a%20b+c%C3%A9%2F..%5C"), "a b cé/..\\");
         assert_eq!(decoder("100%"), "100%");
+        // IP : la carte Wi-Fi/Ethernet l'emporte sur une route par défaut tenue par un VPN
+        let (wifi, vpn): (Ipv4Addr, Ipv4Addr) = ("192.168.1.20".parse().unwrap(), "10.8.0.2".parse().unwrap());
+        assert_eq!(choisir_ip(Some(vpn), &[wifi]), Some(wifi));
+        assert_eq!(choisir_ip(Some(wifi), &["192.168.56.1".parse().unwrap(), wifi]), Some(wifi));
+        assert_eq!(choisir_ip(Some(wifi), &[]), Some(wifi));
+        assert_eq!(choisir_ip(None, &[]), None);
+        eprintln!("cartes {:?}, route {:?} → {:?}", ips_cartes(), ip_route(), ip_locale()); // (lecture seule)
     }
 
     #[test]
@@ -537,6 +599,10 @@ mod tests {
         assert_eq!(http(&srv.url, "POST", &format!("{base}r?n=IMG_0001.jpg"), b"photo 2").0, 200);
         assert_eq!(std::fs::read(d.join("IMG_0001.jpg")).unwrap(), b"photo 1");
         assert_eq!(std::fs::read(d.join("IMG_0001 (2).jpg")).unwrap(), b"photo 2");
+        // Nom très long : coupé, extension gardée
+        let long = format!("{}.jpg", "a".repeat(300));
+        assert_eq!(http(&srv.url, "POST", &format!("{base}r?n={long}"), b"x").0, 200);
+        assert!(d.join(format!("{}.jpg", "a".repeat(146))).exists());
         for piege in ["..%5C..%5Cevil.txt", "..%2F..%2Fevil.txt", "C%3A%5CWindows%5Cevil.txt", "CON", "%2E%2E", "a%00b.txt"] {
             assert_eq!(http(&srv.url, "POST", &format!("{base}r?n={piege}"), b"x").0, 200, "{piege}");
         }
@@ -545,7 +611,7 @@ mod tests {
         let noms: Vec<String> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         assert!(noms.iter().all(|n| !n.contains("..") && !n.contains('\0') && n != "CON"), "{noms:?}");
         let recus: Vec<Evt> = srv.evts.try_iter().collect();
-        assert_eq!(recus.len(), 8);
+        assert_eq!(recus.len(), 9);
         // Corps plus court que annoncé : fichier partiel supprimé
         let hote = srv.url.trim_start_matches("http://").split('/').next().unwrap().to_string();
         {
