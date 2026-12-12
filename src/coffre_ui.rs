@@ -10,12 +10,10 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
-/// Raccourcis proposés (texte affiché, modificateurs, touche) ; "" = aucun.
-pub const RACCOURCIS: [(&str, Modifiers, Key); 3] = [
-    ("Ctrl+Maj+L", Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::L),
-    ("Ctrl+Alt+L", Modifiers::COMMAND.plus(Modifiers::ALT), Key::L),
-    ("Ctrl+Maj+Y", Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Y),
-];
+/// Éditeur des raccourcis (état de la saisie en cours, partagé par Apparence et le coffre).
+pub fn id_raccourcis() -> egui::Id {
+    egui::Id::unique("explorateur-raccourcis")
+}
 /// Délai d'effacement d'un secret copié.
 const EFFACER_APRES: u64 = 30;
 
@@ -82,6 +80,20 @@ fn mdp_field(ui: &mut Ui, s: &mut Zeroizing<String>, hint: &str) -> egui::Respon
 
 impl App {
     /// Ouvre la fenêtre du coffre (`chemin` : un autre fichier `.coffre`, sinon celui par défaut).
+    /// Un raccourci est en cours de saisie (les raccourcis de l'appli attendent).
+    pub fn saisie_raccourci(&self) -> bool {
+        self.ctx.data(|d| d.get_temp::<usize>(id_raccourcis())).is_some()
+    }
+
+    /// Raccourcis réglables de l'appli (éditeur commun du socle) : le coffre.
+    pub fn editeur_raccourcis(&mut self, ui: &mut egui::Ui) {
+        use socle::ui::raccourcis::{Entree, Raccourci, editeur};
+        let mut liste = vec![Entree { raccourci: Raccourci::lire(&self.s.coffre_raccourci), ..Entree::new("coffre", tr!("Coffre"), Raccourci::lire("Ctrl+Maj+L")) }];
+        if editeur(ui, &self.pal, id_raccourcis(), "Explorateur", &mut liste).is_some() {
+            self.s.coffre_raccourci = liste[0].raccourci.map(|r| r.texte()).unwrap_or_default();
+        }
+    }
+
     pub fn coffre_montrer(&mut self, chemin: Option<PathBuf>) {
         if let Some(p) = chemin {
             if p != self.coffre.chemin {
@@ -130,10 +142,12 @@ impl App {
                 self.toast(tr!("Coffre refermé après {n} min sans activité|Coffre refermé après {n} min sans activité", n = self.s.coffre_minutes), false);
             }
         }
-        if let Some((_, m, k)) = RACCOURCIS.iter().find(|r| r.0 == self.s.coffre_raccourci) {
-            if ctx.input_mut(|i| i.consume_key(*m, *k)) {
-                if self.coffre.visible { self.coffre.visible = false } else { self.coffre_montrer(None) }
-            }
+        // texte enregistré (« Ctrl+Maj+L ») relu par le socle : n'importe quelle combinaison, AZERTY compris
+        if !self.saisie_raccourci()
+            && let Some(r) = socle::ui::raccourcis::Raccourci::lire(&self.s.coffre_raccourci)
+            && r.appuye(&ctx)
+        {
+            if self.coffre.visible { self.coffre.visible = false } else { self.coffre_montrer(None) }
         }
         // (la fermeture elle-même est faite par le fil de `coffre`, même fenêtre réduite)
         coffre::LIMITE_S.store(60 * self.s.coffre_minutes.clamp(1, 240) as u64, std::sync::atomic::Ordering::Relaxed);
@@ -524,16 +538,7 @@ impl App {
             ui.add(egui::Slider::new(&mut self.s.coffre_minutes, 1..=60).suffix(format!(" {}", tr!("min"))));
             ui.label(tr!("sans activité (et toujours au verrouillage du PC ou à la mise en veille)"));
         });
-        ui.horizontal(|ui| {
-            ui.label(tr!("Raccourci :"));
-            let shown = if self.s.coffre_raccourci.is_empty() { tr!("Aucun").to_string() } else { socle::i18n::keys(&self.s.coffre_raccourci) };
-            egui::ComboBox::from_id_salt("coffre-raccourci").selected_text(shown).show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.s.coffre_raccourci, String::new(), tr!("Aucun"));
-                for (k, _, _) in RACCOURCIS {
-                    ui.selectable_value(&mut self.s.coffre_raccourci, k.to_string(), socle::i18n::keys(k));
-                }
-            });
-        });
+        self.editeur_raccourcis(ui);
         ui.separator();
         let busy = self.coffre.travail.is_some();
         let actif = coffre::ouvert().as_ref().is_some_and(|o| o.coffre.hello_actif());

@@ -1814,7 +1814,22 @@ fn capture_habillage() {
     let mut apparence = socle::theme::Apparence::default();
     apparence.fond = Some(fond);
     apparence.accent = socle::theme::ModeAccent::Appli;
-    let dark = variante.contains("sombre") || variante.starts_with("invisible");
+    // personnalisation (socle 0.3.0) : `perso-compacte`, `perso-aeree`, `perso-nuit` (jour clair,
+    // nuit suivie depuis le niveau d'écran du Centre, fichier de test `CAPTURE_CENTRE`),
+    // `apparence` / `apparence-130` (fenêtre Apparence ouverte ; 130 % : bas de la colonne)
+    use socle::theme::perso::{Densite, ModeNuit};
+    match variante.as_str() {
+        "perso-compacte" => (apparence.densite, apparence.arrondi, apparence.taille_texte) = (Densite::Compacte, Some(4), 0.9),
+        "perso-aeree" => (apparence.densite, apparence.arrondi, apparence.taille_texte) = (Densite::Aeree, Some(20), 1.2),
+        "perso-nuit" => {
+            apparence.theme = Some(socle::theme::ModeTheme::Clair);
+            (apparence.nuit.mode, apparence.nuit.suivre_centre, apparence.nuit.voile) = (ModeNuit::Auto, true, 0.4);
+        }
+        "apparence-130" | "sombre-liste-130" => apparence.taille_texte = 1.3,
+        _ => {}
+    }
+    let apparence_ouverte = variante.starts_with("apparence");
+    let dark = variante.contains("sombre") || variante.starts_with("invisible") || variante.starts_with("perso-c") || variante.starts_with("perso-a") || apparence_ouverte;
     let s = crate::app::Settings {
         tabs: vec![d.clone(), dirs::download_dir().unwrap_or_default(), PathBuf::from(r"C:\Dev\socle")],
         sort: crate::app::Sort::Modified,
@@ -1837,6 +1852,7 @@ fn capture_habillage() {
     let name = match variante.as_str() {
         "" => "final.png".to_string(),
         "sombre" | "clair" | "transparent" | "invisible" => format!("final-{variante}.png"),
+        v if v.starts_with("perso-") => format!("{v}.png"),
         v => format!("habillage-{v}.png"),
     };
     capture_png(
@@ -1847,6 +1863,9 @@ fn capture_habillage() {
         move |app, n| {
             if n == 6 {
                 app.actions.push(crate::app::Action::SelectOnly(sel.clone()));
+            }
+            if apparence_ouverte {
+                app.apparence_ouverte = true;
             }
             if recherche && n >= 10 {
                 // champ de recherche avec le focus et un début de nom : contour et liste d'autocomplétion

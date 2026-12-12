@@ -37,18 +37,19 @@ impl App {
         // Blocs de verre séparés, posés sur le fond visible entre eux : barre latérale, onglets
         // (pastilles), barre d'adresse, contenu, aperçu. Dedans, des aplats nets et des traits fins.
         self.draw_sidebar(ui);
+        let (marge, ecart) = (self.marge(), self.ecart());
         egui::CentralPanel::default()
-            .frame(Frame::NONE.inner_margin(Margin { left: 0, right: MARGE, top: MARGE, bottom: MARGE }))
+            .frame(Frame::NONE.inner_margin(Margin { left: 0, right: marge as i8, top: marge as i8, bottom: marge as i8 }))
             .show(ui, |ui| {
                 self.draw_tabs(ui);
                 self.draw_toolbar(ui);
                 if self.s.preview && !self.s.dev {
                     egui::Panel::right("preview")
                         .resizable(true)
-                        .default_size(300.0 + ECART)
+                        .default_size(300.0 + ecart)
                         .min_size(220.0)
                         .show_separator_line(false)
-                        .frame(Frame::NONE.inner_margin(Margin { left: ECART as i8, ..Margin::ZERO }))
+                        .frame(Frame::NONE.inner_margin(Margin { left: ecart as i8, ..Margin::ZERO }))
                         .show(ui, |ui| {
                             let r = ui.max_rect();
                             ui.expand_to_include_rect(r); // (sinon le panneau rétrécit à son contenu)
@@ -89,9 +90,28 @@ impl App {
 
     /// Surface de verre (sur un fond d'image) ou surface opaque du thème (fond uni), avec son liseré.
     pub fn verre_r(&self, ui: &Ui, r: Rect, rayon: f32) {
+        let rayon = self.coin(rayon);
         let c = self.hab.cadre();
         self.hab.marquer(ui.ctx(), r, rayon);
         ui.painter().rect(r, CornerRadius::same(rayon as u8), c.fill, c.stroke, StrokeKind::Inside);
+    }
+
+    /// Rayon d'un bloc de la maquette, à l'échelle des coins choisis (Apparence ; 12 = défaut).
+    pub fn coin(&self, r: f32) -> f32 {
+        self.hab.apparence.arrondi.map_or(r, |a| (r * f32::from(a) / 12.0).round())
+    }
+
+    /// Marge autour des blocs et écart entre eux, à la densité choisie.
+    pub fn marge(&self) -> f32 {
+        (MARGE as f32 * self.hab.densite()).round()
+    }
+    pub fn ecart(&self) -> f32 {
+        (ECART * self.hab.densite()).round()
+    }
+
+    /// Hauteur d'une ligne de la liste : densité, et assez pour un texte agrandi.
+    fn ligne(&self, ui: &Ui) -> f32 {
+        (ROW_H * self.hab.densite()).round().max((ui.text_style_height(&egui::TextStyle::Body) + 8.0).round())
     }
 
     /// Part de l'opacité choisie par l'utilisateur (1 = verre normal, 0 = opacité 0 %) : les
@@ -115,6 +135,8 @@ impl App {
             return;
         }
         let mut open = true;
+        // une colonne qui défile : fond, puis texte, densité, coins, nuit, thèmes, raccourcis
+        let haut = (ui.ctx().content_rect().height() - 160.0).max(200.0);
         egui::Window::new(tr!("Apparence"))
             .id(egui::Id::new("apparence"))
             .open(&mut open)
@@ -122,8 +144,23 @@ impl App {
             .resizable(false)
             .default_width(540.0)
             .show(ui.ctx(), |ui| {
-                self.hab.reglages(ui);
+                // captures (`CAPTURE_DEFILER`) : seulement le bas (texte, nuit, thèmes, raccourcis)
+                let bas = socle::testmode::enabled() && std::env::var("CAPTURE_DEFILER").is_ok_and(|v| !v.is_empty());
+                egui::ScrollArea::vertical().max_height(haut).min_scrolled_height(haut.min(600.0)).show(ui, |ui| {
+                    if bas {
+                        self.hab.reglages_perso(ui);
+                    } else {
+                        self.hab.reglages(ui);
+                    }
+                    ui.add_space(14.0);
+                    ui.label(egui::RichText::new(tr!("Raccourcis")).size(socle::theme::taille::TITRE).strong());
+                    ui.add_space(4.0);
+                    self.editeur_raccourcis(ui);
+                });
             });
+        if !open {
+            ui.ctx().data_mut(|d| d.remove::<usize>(crate::coffre_ui::id_raccourcis()));
+        }
         self.apparence_ouverte = open;
     }
 
@@ -206,7 +243,7 @@ impl App {
         let p = self.pal;
         egui::Panel::top("tabs")
             .show_separator_line(false)
-            .frame(Frame::NONE.inner_margin(Margin { left: 0, right: 0, top: 0, bottom: ECART as i8 }))
+            .frame(Frame::NONE.inner_margin(Margin { left: 0, right: 0, top: 0, bottom: self.ecart() as i8 }))
             .show(ui, |ui| {
                 egui::ScrollArea::horizontal().id_salt("tabs_scroll").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -279,9 +316,9 @@ impl App {
     fn draw_toolbar(&mut self, ui: &mut Ui) {
         let p = self.pal;
         egui::Panel::top("toolbar")
-            .exact_size(46.0 + ECART)
+            .exact_size(46.0 + self.ecart())
             .show_separator_line(false)
-            .frame(Frame::NONE.inner_margin(Margin { left: 6, right: 8, top: 6, bottom: 6 }).outer_margin(Margin { bottom: ECART as i8, ..Margin::ZERO }))
+            .frame(Frame::NONE.inner_margin(Margin { left: 6, right: 8, top: 6, bottom: 6 }).outer_margin(Margin { bottom: self.ecart() as i8, ..Margin::ZERO }))
             .show(ui, |ui| {
                 let r = ui.max_rect();
                 self.verre_r(ui, Rect::from_min_max(r.min - vec2(6.0, 6.0), r.max + vec2(8.0, 6.0)), 14.0);
@@ -860,7 +897,8 @@ impl App {
         ui.advance_cursor_after_rect(header);
 
         let n = self.tabs[ai].view.len();
-        let row_full = ROW_H + ui.spacing().item_spacing.y;
+        let row_h = self.ligne(ui);
+        let row_full = row_h + ui.spacing().item_spacing.y;
         let mut sa = egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("list", self.tabs[ai].id));
         if let Some(target) = self.tabs[ai].scroll_to.take() {
             let off = self.tabs[ai].scroll_offset;
@@ -873,12 +911,12 @@ impl App {
             }
         }
         let mut acts: Vec<Action> = Vec::new();
-        let out = sa.show_rows(ui, ROW_H, n, |ui, range| {
+        let out = sa.show_rows(ui, row_h, n, |ui, range| {
             for vi in range {
                 let t = &self.tabs[ai];
                 let Some(e) = t.entry(vi).cloned() else { continue };
                 let e = &e;
-                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click_and_drag());
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click_and_drag());
                 let selected = t.selected.contains(&e.path);
                 let mark = t.marks.get(&e.path).copied();
                 let renaming = t.renaming.as_ref().map(|r| r.path == e.path).unwrap_or(false);
@@ -899,7 +937,7 @@ impl App {
                         bg = blend(if bg == Color32::TRANSPARENT { p.surface } else { bg }, target, live_t);
                     }
                 }
-                ui.painter().rect_filled(rect.shrink2(vec2(6.0, 0.0)), CornerRadius::same(6), bg);
+                ui.painter().rect_filled(rect.shrink2(vec2(6.0, 0.0)), CornerRadius::same(self.coin(6.0) as u8), bg);
                 if live_t > 0.0 {
                     let c = if mark.map(|m| m.kind) == Some(Act::Created) { p.add } else { p.live };
                     let bar = Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + 4.0), vec2(3.0, rect.height() - 8.0));
@@ -970,13 +1008,13 @@ impl App {
         let p = self.pal;
         let ai = self.active;
         // grandes vignettes : colonnes d'au moins 180 px étirées sur toute la largeur
-        let gap = 12.0;
+        let (gap, k) = ((12.0 * self.hab.densite()).round(), self.hab.apparence.taille_texte);
         let avail = ui.available_width() - 32.0;
         let cols = ((avail + gap) / (160.0 + gap)).floor().max(1.0) as usize;
         let cell_w = ((avail - gap * (cols as f32 - 1.0)) / cols as f32).min(300.0);
         let thumb_h = (cell_w * 0.47).round();
         // maquette A : carte = vignette + 58, 12 entre deux rangées
-        let card_h = thumb_h + 58.0;
+        let card_h = thumb_h + (58.0 * k).round();
         let cell_h = card_h + gap - ui.spacing().item_spacing.y;
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("grid_cols"), cols));
         let n = self.tabs[ai].view.len();
@@ -1021,9 +1059,10 @@ impl App {
                     } else {
                         Color32::TRANSPARENT
                     };
-                    ui.painter().rect_filled(rect, CornerRadius::same(12), bg);
+                    let rc = CornerRadius::same(self.coin(12.0) as u8);
+                    ui.painter().rect_filled(rect, rc, bg);
                     if selected {
-                        ui.painter().rect_stroke(rect, CornerRadius::same(12), Stroke::new(2.0, p.accent), StrokeKind::Inside);
+                        ui.painter().rect_stroke(rect, rc, Stroke::new(2.0, p.accent), StrokeKind::Inside);
                     }
                     let thumb = Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(cell_w - 16.0, thumb_h));
                     let mut drawn = false;
@@ -1061,7 +1100,7 @@ impl App {
                         ui.painter().circle_filled(pos2(thumb.right() - 9.0, thumb.top() + 9.0), 5.0, c);
                     }
                     let name = if searching { e.display.clone().unwrap_or_else(|| e.name.clone()) } else { e.name.clone() };
-                    let name_rect = Rect::from_min_size(pos2(rect.left() + 10.0, thumb.bottom() + 6.0), vec2(cell_w - 20.0, 20.0));
+                    let name_rect = Rect::from_min_size(pos2(rect.left() + 10.0, thumb.bottom() + 6.0), vec2(cell_w - 20.0, 20.0 * k));
                     if renaming {
                         self.rename_box(ui, name_rect, &mut acts);
                     } else {
@@ -1069,7 +1108,7 @@ impl App {
                         paint_text_left(ui, name_rect, name_rect.left(), &name, font, tint.unwrap_or(p.text), name_rect.width());
                     }
                     let meta = if e.is_dir { tr!("Dossier").to_string() } else { fsx::human_size(e.size) };
-                    let meta_rect = name_rect.translate(vec2(0.0, 18.0));
+                    let meta_rect = name_rect.translate(vec2(0.0, 18.0 * k));
                     paint_text_left(ui, meta_rect, meta_rect.left(), &meta, FontId::proportional(11.5), p.muted, meta_rect.width());
                     self.row_interactions(ui, &resp, e, selected, &mut acts);
                 }
@@ -2015,7 +2054,7 @@ impl App {
         let ctx = ui.ctx().clone();
         let p = self.pal;
         let cmds = self.commands();
-        if self.goto.is_none() && self.batch.is_none() && self.fullview.is_none() {
+        if self.goto.is_none() && self.batch.is_none() && self.fullview.is_none() && !self.saisie_raccourci() {
             self.palette.handle_shortcut(&ctx);
         }
         if let Some(id) = self.palette.show(&ctx, &p, &cmds) {

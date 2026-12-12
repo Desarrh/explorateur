@@ -624,6 +624,12 @@ impl App {
         // Socle ≥ 0.1.3 : ni gras ni emoji par défaut (−13 Mo), Segoe UI Symbol gardé.
         // Gras réel (Segoe UI Bold, ~1 Mo) : titres et élément actif. Pas d'emoji.
         theme::install_fonts_with(&ctx, theme::FontOptions { bold: true, ..Default::default() });
+        // espacements de l'appli posés avant l'habillage : la densité choisie part d'eux
+        ctx.all_styles_mut(|st| {
+            st.spacing.item_spacing = egui::vec2(8.0, 6.0);
+            st.spacing.button_padding = egui::vec2(10.0, 5.0);
+            st.interaction.selectable_labels = false;
+        });
         // Habillage : applique le thème ; rien n'est lu sur disque ici (le fond arrive sur un thread).
         // (thème décidé par l'habillage : Sombre / Clair / Comme Windows, suivi en direct)
         let mut hab = theme::Habillage::new(&ctx, theme::identite::EXPLORATEUR, s.apparence.clone(), false);
@@ -634,12 +640,13 @@ impl App {
             }
         }
         hab.set_dossier_cache(app_name()); // (mode test : cache d'« ExplorateurTest »)
+        if socle::testmode::enabled() {
+            // thèmes partagés et niveau du Centre : jamais ceux de l'utilisateur (règle n° 0)
+            let t = std::env::temp_dir().join("ExplorateurTest");
+            hab.set_dossier_socle(t.join("Socle"));
+            hab.set_fichier_centre(std::env::var_os("CAPTURE_CENTRE").map_or_else(|| t.join("niveau-ecran.txt"), Into::into));
+        }
         let pal = *hab.palette();
-        ctx.all_styles_mut(|st| {
-            st.spacing.item_spacing = egui::vec2(8.0, 6.0);
-            st.spacing.button_padding = egui::vec2(10.0, 5.0);
-            st.interaction.selectable_labels = false;
-        });
 
         let (wtx, watch_rx) = unbounded();
         let c2 = ctx.clone();
@@ -1903,7 +1910,7 @@ impl App {
     pub fn handle_keys(&mut self) {
         let ctx = self.ctx.clone();
         // Fenêtres modales : elles gèrent leurs propres touches.
-        if self.goto.is_some() || self.batch.is_some() || self.palette.is_open() || self.show_help {
+        if self.goto.is_some() || self.batch.is_some() || self.palette.is_open() || self.show_help || self.saisie_raccourci() {
             return;
         }
         // Ctrl+1 / Ctrl+2 : liste / grille, par la touche physique (marche aussi en AZERTY).

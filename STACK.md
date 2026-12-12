@@ -164,6 +164,16 @@ automatique, presse-papiers) et `src/coffre_ui.rs` (fenêtre).
 Direction « verre clair » : la maquette A (`C:\Dev\maquettes\explorateur\explorateur-a-verre.png`, code
 `explorateur_verre` dans `socle/examples/maquettes.rs`) est la **référence visuelle stricte** depuis la v0.6.1 ;
 sans halo ni ombre colorée.
+- **Personnalisation** (v0.9.0, socle 0.3.0) : Apparence (une colonne qui défile) ajoute police, taille du texte,
+  densité, coins, profil Nuit, thèmes partagés, et une section Raccourcis. Marges et écarts des blocs × densité,
+  lignes de la liste = 28 × densité (au moins la hauteur du texte + 8), écart des cartes de la grille × densité et
+  bas des cartes × taille du texte ; rayons des blocs, cartes et lignes à l'échelle des coins choisis (12 = défaut,
+  rien ne change sans choix). Espacements egui de l'appli posés **avant** `Habillage::new` (la densité part d'eux).
+- **Raccourci du coffre** : éditeur commun du socle (Apparence et réglages du coffre) ; n'importe quelle
+  combinaison, relue par `Raccourci::lire` (les anciens choix Ctrl+Maj+L / Ctrl+Alt+L / Ctrl+Maj+Y se relisent
+  tels quels) ; raccourcis de l'appli et Ctrl+K suspendus pendant la saisie.
+  Mesuré le 12/12 (machine chargée, 3 lancements alternés, médiane) : 1re image 87 → 102 ms (84 à 133 des deux
+  côtés : bruit), CPU au repos 0 → 0, RAM 28,8 → 29,4 Mo.
 - **Thème** (v0.6.1) : Sombre / Clair / Comme Windows dans Apparence et Ctrl+K (`hab.reglages`,
   `hab.commandes`, `hab.executer`) ; l'habillage décide (`hab.sombre()`), « Comme Windows » suit Windows en
   direct. Le bouton soleil / lune bascule Clair ↔ Sombre (`set_mode_theme`). L'ancien réglage `dark` est lu une

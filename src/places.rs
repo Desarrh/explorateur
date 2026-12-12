@@ -367,7 +367,7 @@ impl App {
             .default_size(260.0)
             .min_size(200.0)
             .show_separator_line(false)
-            .frame(Frame::NONE.inner_margin(Margin { left: 14, top: 14, bottom: 14, right: 14 }))
+            .frame(Frame::NONE.inner_margin(Margin::same(self.marge() as i8)))
             .show(ui, |ui| {
                 ui.expand_to_include_rect(ui.max_rect()); // (sinon le panneau rétrécit à son contenu)
                 self.verre_r(ui, ui.max_rect(), 16.0);
