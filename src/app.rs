@@ -581,8 +581,11 @@ pub struct App {
     pub apparence_ouverte: bool,
 }
 
-/// Nom de l'app pour le socle (dossiers %APPDATA% / %LOCALAPPDATA%, tube, mutex).
-pub const APP: &str = "Explorateur";
+/// Nom de l'app (marque) ; dossiers %APPDATA% / %LOCALAPPDATA%, tube, mutex : voir [`app_name`].
+pub const APP: &str = "Files";
+/// Nom d'avant le renommage (dossiers, instance).
+const ANCIEN: &str = "Explorateur";
+static NOM: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 
 /// Dépôt venant d'une autre appli : déplacer plutôt que copier ? Comme Windows : Maj = déplacer,
 /// Ctrl = copier, sinon déplacer sur le même disque et copier ailleurs (issue #1). Les touches sont
@@ -592,19 +595,62 @@ pub fn drop_moves(srcs: &[PathBuf], dst: &Path, shift: bool, ctrl: bool) -> bool
     shift || (!ctrl && srcs.iter().all(|p| drive(p) == drive(dst)))
 }
 
-/// Nom utilisé en mode test (`--test-hors-ecran` / `SOCLE_TEST=1`) : autre mutex, autre tube,
-/// autre cache ; jamais l'instance ni les réglages de l'utilisateur.
+/// Nom pour le socle cette session : « Files » (données d'« Explorateur » déplacées au premier
+/// démarrage), ou « Explorateur » tant que l'ancienne instance tourne ou que la copie a échoué.
+/// En mode test (`--test-hors-ecran` / `SOCLE_TEST=1`) : « FilesTest », autre mutex, autre tube,
+/// autre cache ; jamais l'instance ni les réglages de l'utilisateur (sauf essai de migration
+/// `SOCLE_RENOMMAGE=1`, avec `APPDATA`/`LOCALAPPDATA` de bac à sable).
 pub fn app_name() -> &'static str {
-    if socle::testmode::enabled() { "ExplorateurTest" } else { APP }
+    NOM.get_or_init(|| {
+        if cfg!(test) || (socle::testmode::enabled() && std::env::var_os("SOCLE_RENOMMAGE").is_none()) {
+            return "FilesTest";
+        }
+        renommer()
+    })
+}
+
+/// `instance::renommage`, avec en plus l'arrêt de Syncthing lancé depuis l'ancien dossier
+/// (`%LOCALAPPDATA%\Explorateur\synchro`) : ses fichiers ouverts empêcheraient la copie. La synchro
+/// repart du nouveau dossier au lancement de l'appli (ou à l'ouverture de session).
+fn renommer() -> &'static str {
+    let fin = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while socle::instance::tourne(ANCIEN) {
+        if std::time::Instant::now() >= fin {
+            return ANCIEN;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let ancien = socle::paths::cache_dir(ANCIEN);
+    if ancien.is_dir() {
+        arreter_synchro(&ancien.join("synchro"));
+    }
+    match socle::paths::migrer(ANCIEN, APP) {
+        socle::paths::Migration::Echec(_) => ANCIEN,
+        _ => APP,
+    }
+}
+
+fn arreter_synchro(dir: &Path) {
+    let Some(api) = crate::synchro::api_in(&crate::synchro::home_in(dir)).filter(|a| a.is_up()) else { return };
+    crate::synchro::shutdown(&api);
+    let exe = crate::synchro::exe_in(dir);
+    let t = std::time::Instant::now();
+    // libéré quand l'exe s'ouvre en écriture (Syncthing et son processus de surveillance arrêtés)
+    while t.elapsed() < std::time::Duration::from_secs(10) {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        if !api.is_up() && std::fs::OpenOptions::new().append(true).open(&exe).is_ok() {
+            break;
+        }
+    }
 }
 
 /// Mise à jour depuis les releases GitHub (socle::update).
 pub const UPDATER: socle::update::Updater =
-    socle::update::Updater { repo: "Desarrh/explorateur", current: env!("CARGO_PKG_VERSION"), asset_suffix: "windows-x64.zip", exe_name: None };
+    socle::update::Updater { repo: "Desarrh/files", current: env!("CARGO_PKG_VERSION"), asset_suffix: "windows-x64.zip", exe_name: None };
 
 impl Settings {
-    /// `%APPDATA%\Explorateur\settings.json` (socle : même fichier qu'avant, écriture atomique).
-    /// (en mode test : réglages d'« ExplorateurTest », sans mise à jour automatique)
+    /// `%APPDATA%\Files\settings.json` (socle : écriture atomique).
+    /// (en mode test : réglages de « FilesTest », sans mise à jour automatique)
     pub fn load() -> Settings {
         let mut s: Settings = socle::settings::load(app_name());
         if socle::testmode::enabled() {
@@ -616,7 +662,7 @@ impl Settings {
 
 /// Textes avec `\` ou `"` : hors de portée de `i18n::missing`, leur anglais est écrit à la main.
 const NOM_INTERDIT: &str = "Un nom ne peut pas contenir \\ / : * ? \" < > |";
-const LECTEUR_ABSENT: &str = "Lecteur universel introuvable (C:\\Dev\\lecteur-universel)";
+const LECTEUR_ABSENT: &str = "Viewer introuvable (C:\\Dev\\lecteur-universel)";
 
 /// Petit alias pour garder le nom `git` libre pour le module.
 type Git2 = git::Git;
@@ -651,10 +697,10 @@ impl App {
                 s.apparence = hab.apparence.clone();
             }
         }
-        hab.set_dossier_cache(app_name()); // (mode test : cache d'« ExplorateurTest »)
+        hab.set_dossier_cache(app_name()); // (mode test : cache de « FilesTest »)
         if socle::testmode::enabled() {
             // thèmes partagés et niveau du Centre : jamais ceux de l'utilisateur (règle n° 0)
-            let t = std::env::temp_dir().join("ExplorateurTest");
+            let t = std::env::temp_dir().join("FilesTest");
             hab.set_dossier_socle(t.join("Socle"));
             hab.set_fichier_centre(std::env::var_os("CAPTURE_CENTRE").map_or_else(|| t.join("niveau-ecran.txt"), Into::into));
         }
@@ -831,6 +877,11 @@ impl App {
         #[cfg(windows)]
         if app.is_default {
             std::thread::spawn(|| winx::default_explorer::refresh_if_moved());
+        }
+        // Renommage Explorateur → Files : valeurs « Exécuter » existantes repointées vers ce nouvel exe.
+        #[cfg(windows)]
+        if !socle::testmode::enabled() {
+            std::thread::spawn(winx::default_explorer::renommer_run);
         }
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
         if app.s.auto_update && now - app.s.last_update_check > 24 * 3600 {
@@ -2787,13 +2838,13 @@ impl App {
     pub fn set_default_explorer(&mut self, on: bool) {
         // Lancé depuis une app empaquetée : le registre écrit serait celui de son conteneur.
         if winx::virtualized() {
-            self.toast(tr!("Explorateur a été lancé depuis une autre app (conteneur) : relance-le depuis le menu Démarrer pour changer ce réglage"), true);
+            self.toast(tr!("Files a été lancé depuis une autre app (conteneur) : relance-le depuis le menu Démarrer pour changer ce réglage"), true);
             self.is_default = winx::default_explorer::is_enabled();
             return;
         }
         if on {
             match winx::default_explorer::enable() {
-                Ok(()) => self.toast(tr!("Explorateur est maintenant l’explorateur par défaut (Win+E, dossiers)"), false),
+                Ok(()) => self.toast(tr!("Files est maintenant l’explorateur par défaut (Win+E, dossiers)"), false),
                 Err(e) => self.toast(tr!("Impossible d’en faire l’explorateur par défaut : {e}", e = e), true),
             }
         } else {

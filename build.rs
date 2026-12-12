@@ -5,11 +5,11 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/icon.ico")
-            .set("FileDescription", "Explorateur")
-            .set("ProductName", "Explorateur")
-            .set("InternalName", "explorateur")
-            .set("OriginalFilename", "Explorateur.exe")
-            .set("CompanyName", "Explorateur")
+            .set("FileDescription", "Files")
+            .set("ProductName", "Files")
+            .set("InternalName", "files")
+            .set("OriginalFilename", "Files.exe")
+            .set("CompanyName", "Desarrh")
             .set("LegalCopyright", "");
         if let Err(e) = res.compile() {
             println!("cargo:warning=icône non intégrée : {e}");

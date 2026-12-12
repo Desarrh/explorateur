@@ -26,7 +26,7 @@ const HEALTH: &str = "explorateur-partage";
 const MAX_FILES: usize = 10_000;
 
 pub fn dir() -> PathBuf {
-    dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join(crate::app::app_name()).join("partage")
+    socle::paths::cache_dir(crate::app::app_name()).join("partage")
 }
 
 fn now() -> i64 {

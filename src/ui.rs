@@ -393,9 +393,9 @@ impl App {
             }
             ui.checkbox(&mut self.s.preview, tr!("Volet d’aperçu"));
             ui.add_enabled_ui(self.viewer.is_some(), |ui| {
-                ui.checkbox(&mut self.s.use_viewer, tr!("Lecteur universel"))
+                ui.checkbox(&mut self.s.use_viewer, tr!("Viewer"))
                     .on_hover_text(tr!("Images, PDF, Word, audio, vidéo et code s’ouvrent dans le lecteur (double-clic, Entrée)"))
-                    .on_disabled_hover_text(tr!("Lecteur introuvable : compile {chemin}", chemin = r"C:\Dev\lecteur-universel"));
+                    .on_disabled_hover_text(tr!("Viewer introuvable : compile {chemin}", chemin = r"C:\Dev\lecteur-universel"));
                 ui.checkbox(&mut self.s.quick_viewer, tr!("Espace : lecteur"))
                     .on_hover_text(tr!("Sinon, Espace ouvre l’aperçu plein écran intégré. Si le lecteur ne répond pas, l’aperçu intégré prend le relais."));
             });
@@ -434,7 +434,7 @@ impl App {
             {
                 let mut def = self.is_default;
                 if ui
-                    .checkbox(&mut def, tr!("Explorateur par défaut"))
+                    .checkbox(&mut def, tr!("Files par défaut"))
                     .on_hover_text(tr!("Ouvre les dossiers et Win+E dans cette app. Décocher rend la main à l’Explorateur Windows."))
                     .changed()
                 {
@@ -485,7 +485,7 @@ impl App {
             ui.checkbox(&mut self.s.auto_update, tr!("Mises à jour automatiques"));
             if ui
                 .button(tr!("Vérifier les mises à jour (v{v})", v = env!("CARGO_PKG_VERSION")))
-                .on_hover_text(tr!(socle::i18n::txt::VERSIONS, app = "Explorateur", v = env!("CARGO_PKG_VERSION"), s = socle::VERSION))
+                .on_hover_text(tr!(socle::i18n::txt::VERSIONS, app = "Files", v = env!("CARGO_PKG_VERSION"), s = socle::VERSION))
                 .clicked()
             {
                 self.actions.push(Action::CheckUpdate);
@@ -1483,7 +1483,7 @@ impl App {
         };
         let b1 = Rect::from_min_max(pos2(bx0, yy), pos2(bx1, yy + 40.0));
         if image {
-            if big(ui, b1, Icon::Image, tr!("Mettre en fond ici")).on_hover_text(tr!("Cette image devient le fond de l’Explorateur")).clicked() {
+            if big(ui, b1, Icon::Image, tr!("Mettre en fond ici")).on_hover_text(tr!("Cette image devient le fond de Files")).clicked() {
                 self.actions.push(Action::SetBackground(e.path.clone()));
             }
         } else if big(ui, b1, Icon::Open, tr!("Ouvrir")).clicked() {

@@ -260,8 +260,8 @@ pub struct Index {
 }
 
 fn index_file() -> Option<PathBuf> {
-    // (en mode test : dossier « ExplorateurTest », jamais l'index de l'utilisateur)
-    dirs::cache_dir().or_else(dirs::config_dir).map(|d| d.join(crate::app::app_name()).join("index.bin"))
+    // (en mode test : dossier « FilesTest », jamais l'index de l'utilisateur)
+    Some(socle::paths::cache_dir(crate::app::app_name()).join("index.bin"))
 }
 
 impl Index {

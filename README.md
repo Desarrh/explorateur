@@ -1,8 +1,10 @@
-<p align="center"><img src="assets/icon.png" width="120" alt="Explorateur logo"></p>
+<p align="center"><img src="assets/icon.png" width="120" alt="Files logo"></p>
 
-<h1 align="center">Explorateur</h1>
+<h1 align="center">Files</h1>
 
-<p align="center"><a href="https://github.com/Desarrh/explorateur/releases/latest/download/Explorateur.exe"><b>⬇ Télécharger Explorateur.exe / Download</b></a></p>
+<p align="center">Formerly Explorateur (anciennement Explorateur).</p>
+
+<p align="center"><a href="https://github.com/Desarrh/files/releases/latest/download/Files.exe"><b>⬇ Télécharger Files.exe / Download</b></a></p>
 
 <p align="center">Part of <a href="https://github.com/Desarrh/copper">Copper</a>, a set of small Windows apps · <a href="https://github.com/Desarrh/copper/blob/main/docs/explorateur.md">Files page with screenshots</a></p>
 
@@ -13,8 +15,8 @@ Built for working alongside AI coding agents: files that change on disk show up 
 
 ## Download
 
-1. Grab `Explorateur-vX.Y.Z-windows-x64.zip` from the [latest release](https://github.com/Desarrh/explorateur/releases/latest).
-2. Unzip it anywhere and run `Explorateur.exe`. No installer, no admin rights, no runtime to install.
+1. Grab `files-vX.Y.Z-windows-x64.zip` from the [latest release](https://github.com/Desarrh/files/releases/latest).
+2. Unzip it anywhere and run `Files.exe`. No installer, no admin rights, no runtime to install.
 3. Windows SmartScreen may warn you the first time (the exe is not code-signed): *More info → Run anyway*.
 
 The app checks GitHub for new releases once a day and shows an **Install** button in the status bar
@@ -24,7 +26,7 @@ when one is available: it downloads the new version, swaps the exe and restarts.
 
 Windows Explorer gets painfully slow when a tool rewrites files in a folder you are looking at
 (an AI agent, a build, a sync client): it re-enumerates the whole folder, reloads icons and shell
-extensions on every burst of changes. Explorateur patches the list in place instead, and draws its UI
+extensions on every burst of changes. Files patches the list in place instead, and draws its UI
 on the CPU so it stays light.
 
 ## Performance
@@ -43,7 +45,7 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
 
 **Folder sizes** (warm disk cache on both sides, same totals):
 
-| Folder | Naive scan (single thread, `read_dir` + `metadata`) | Explorateur |
+| Folder | Naive scan (single thread, `read_dir` + `metadata`) | Files |
 |---|---|---|
 | User profile (319 GB) | 25.6 s | **4.0 s** |
 | `C:\Program Files` | 249 ms | **71 ms** |
@@ -167,7 +169,7 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
   cloud or relay: a small server on this PC's local address only.
 - The link holds a random 256-bit token, lasts 15 minutes and stops when the window closes. Only the chosen items
   are served (by number, never by path); received names are cleaned and never overwrite a file.
-- The first time, Windows asks to allow Explorateur on the network: allow it for private networks. Plain HTTP on the
+- The first time, Windows asks to allow Files on the network: allow it for private networks. Plain HTTP on the
   home network: avoid it on public Wi-Fi.
 
 **Vault** (sidebar → *Vault*, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>)
@@ -191,7 +193,7 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
 - Pairs with [Lecteur universel](https://github.com/Desarrh/lecteur-universel): double-click media and documents to open them
   there, right-click → *Convertir en…* to convert. The list of formats comes from the viewer itself
   (`--formats`), with a built-in list as fallback for older versions
-- Crash log in `%APPDATA%\Explorateur\crash.log`, reported on next launch
+- Crash log in `%APPDATA%\Files\crash.log`, reported on next launch
 - Self-update is on trial: a new version that crashes, or starts twice without showing its window, is replaced by
   the previous one automatically, and is not offered again
 
@@ -215,13 +217,13 @@ test makes sure every text in the interface has its English version.
 Requires Rust 1.95+ (edition 2024) with the MSVC toolchain, on Windows 10/11.
 
 ```powershell
-git clone https://github.com/Desarrh/explorateur
-cd explorateur
-cargo build --release        # target\release\explorateur.exe
+git clone https://github.com/Desarrh/files
+cd files
+cargo build --release        # target\release\Files.exe
 cargo test --release         # unit tests
 ```
 
-`scripts\maj.ps1` builds at low priority and replaces `dist\Explorateur.exe` (the running window keeps the old
+`scripts\maj.ps1` builds at low priority and replaces `dist\Files.exe` (the running window keeps the old
 version until it closes; `-Relancer` closes it and starts the new one, if it was running).
 Benchmarks: `cargo test --release bench_affichage -- --ignored --nocapture`, `bench_taille` and `bench_index`.
 Shared code (theme, icons, widgets, image decoders, settings, single instance, self-update) comes from

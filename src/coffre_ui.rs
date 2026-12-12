@@ -89,7 +89,7 @@ impl App {
     pub fn editeur_raccourcis(&mut self, ui: &mut egui::Ui) {
         use socle::ui::raccourcis::{Entree, Raccourci, editeur};
         let mut liste = vec![Entree { raccourci: Raccourci::lire(&self.s.coffre_raccourci), ..Entree::new("coffre", tr!("Coffre"), Raccourci::lire("Ctrl+Maj+L")) }];
-        if editeur(ui, &self.pal, id_raccourcis(), "Explorateur", &mut liste).is_some() {
+        if editeur(ui, &self.pal, id_raccourcis(), "Files", &mut liste).is_some() {
             self.s.coffre_raccourci = liste[0].raccourci.map(|r| r.texte()).unwrap_or_default();
         }
     }

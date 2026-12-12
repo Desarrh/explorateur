@@ -164,7 +164,7 @@ impl IWebBrowserApp_Impl for Disp_Impl {
     fn ClientToWindow(&self, _: *mut i32, _: *mut i32) -> Result<()> { Err(E_NOTIMPL.into()) }
     fn PutProperty(&self, _: &BSTR, _: &VARIANT) -> Result<()> { Err(E_NOTIMPL.into()) }
     fn GetProperty(&self, _: &BSTR) -> Result<VARIANT> { Err(E_NOTIMPL.into()) }
-    fn Name(&self) -> Result<BSTR> { Ok(BSTR::from("Explorateur")) }
+    fn Name(&self) -> Result<BSTR> { Ok(BSTR::from("Files")) }
     fn HWND(&self) -> Result<SHANDLE_PTR> { Ok(SHANDLE_PTR(self.0.hwnd)) }
     fn FullName(&self) -> Result<BSTR> { Err(E_NOTIMPL.into()) }
     fn Path(&self) -> Result<BSTR> { Err(E_NOTIMPL.into()) }
@@ -844,7 +844,7 @@ mod banc_lancement {
     #[ignore]
     fn banc_selection_lancement() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let exe = root.join(r"target\release\explorateur.exe");
+        let exe = root.join(r"target\release\Files.exe");
         assert!(exe.exists(), "cargo build --release d'abord");
         assert!(crate::winx::virtualized(), "garde-fou : hors conteneur, l'association de test toucherait le vrai registre");
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -1045,7 +1045,7 @@ mod banc_verbes {
     fn banc_verbes_open_explore() {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let dist = root.join(r"dist\Explorateur.exe").to_string_lossy().to_lowercase();
+        let dist = root.join(r"dist\Files.exe").to_string_lossy().to_lowercase();
         let base = root.join(r"target\banc-verbes");
         let _ = std::fs::remove_dir_all(&base);
         let (a, b) = (base.join("A"), base.join("B"));
@@ -1062,7 +1062,7 @@ mod banc_verbes {
             }
         }
         // 2. Vrai ShellExecuteEx avec ces verbes, vers une instance de test cachée.
-        let exe = root.join(r"target\release\explorateur.exe");
+        let exe = root.join(r"target\release\Files.exe");
         assert!(exe.exists() && crate::winx::virtualized(), "cargo build --release, et depuis le conteneur seulement");
         let journal = base.join("journal.txt");
         let keys = [r"Software\Classes\Directory\shell\open\command", r"Software\Classes\Directory\shell\explore\command"];
@@ -1126,7 +1126,7 @@ mod banc_depot {
     #[ignore]
     fn banc_depot_ole_meme_disque() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let exe = root.join(r"target\release\explorateur.exe");
+        let exe = root.join(r"target\release\Files.exe");
         assert!(exe.exists(), "cargo build --release d'abord");
         let base = root.join(r"target\banc-depot");
         let _ = std::fs::remove_dir_all(&base);

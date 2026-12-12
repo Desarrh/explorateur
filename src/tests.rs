@@ -2295,3 +2295,42 @@ fn capture_doc() {
     }, |app| app.hab.avec_image() && app.tab().view.len() >= 7);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Renommage Explorateur → Files : commandes reconnues comme les nôtres, valeurs « Exécuter » repointées.
+#[test]
+fn renommage_inscriptions() {
+    use crate::winx::default_explorer::{notre_commande, run_renomme};
+    let exe = r"C:\Dev\explorateur\dist\Files.exe";
+    assert!(notre_commande(r#""C:\Dev\explorateur\dist\Explorateur.exe""#, exe));
+    assert!(notre_commande(r#""C:\Dev\explorateur\dist\Files.exe" "%1""#, exe));
+    assert!(!notre_commande(r#""C:\Program Files\Files\Files.exe""#, exe));
+    assert!(!notre_commande(r#"C:\Windows\explorer.exe"#, exe));
+    assert_eq!(run_renomme(r#""C:\Dev\explorateur\dist\Explorateur.exe" --synchro"#, exe).as_deref(), Some(r#""C:\Dev\explorateur\dist\Files.exe" --synchro"#));
+    assert_eq!(run_renomme(r#""C:\Dev\explorateur\dist\Files.exe" --partage"#, exe), None);
+    assert_eq!(run_renomme(r#""D:\Ailleurs\Explorateur.exe" --synchro"#, exe), None);
+}
+
+/// Renommage : profil factice aux anciens noms (réglages, index, synchro, partage) déplacé vers « Files ».
+#[test]
+fn migration_vers_files() {
+    use socle::paths::{Migration, migrer_dans};
+    let r = tmpdir("renommage");
+    let (roaming, local) = (r.join("Roaming"), r.join("Local"));
+    let fichiers = [
+        (roaming.join("Explorateur").join("settings.json"), "{\"sync\":true}"),
+        (local.join("Explorateur").join("index.bin"), "index"),
+        (local.join("Explorateur").join("synchro").join("home").join("config.xml"), "<configuration/>"),
+        (local.join("Explorateur").join("partage").join("partages.json"), "[]"),
+    ];
+    for (p, c) in &fichiers {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, c).unwrap();
+    }
+    assert_eq!(migrer_dans(&[roaming.clone(), local.clone()], "Explorateur", "Files"), Migration::Faite);
+    for (p, c) in &fichiers {
+        let neuf = PathBuf::from(p.to_string_lossy().replace(r"\Explorateur\", r"\Files\"));
+        assert_eq!(std::fs::read_to_string(&neuf).unwrap(), *c, "{}", neuf.display());
+    }
+    assert!(roaming.join("Explorateur.migre").is_dir() && local.join("Explorateur.migre").is_dir());
+    assert!(!roaming.join("Explorateur").exists() && !local.join("Explorateur").exists());
+}

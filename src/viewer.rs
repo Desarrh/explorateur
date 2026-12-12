@@ -7,14 +7,17 @@ pub fn find() -> Option<PathBuf> {
     let mut cands: Vec<PathBuf> = Vec::new();
     if let Ok(me) = std::env::current_exe() {
         if let Some(dir) = me.parent() {
+            cands.push(dir.join("Viewer.exe"));
             cands.push(dir.join("lecteur-universel.exe"));
             cands.push(dir.join("Lecteur.exe"));
         }
     }
     for root in [r"C:\Dev\lecteur-universel"] {
         let r = Path::new(root);
+        cands.push(r.join("dist").join("Viewer.exe"));
         cands.push(r.join("dist").join("Lecteur.exe"));
         cands.push(r.join("dist").join("lecteur-universel.exe"));
+        cands.push(r.join("target").join("release").join("Viewer.exe"));
         cands.push(r.join("target").join("release").join("lecteur-universel.exe"));
     }
     cands.into_iter().find(|p| p.is_file())

@@ -42,9 +42,9 @@ const INVITE_PREFIX: &str = "EXPLO1-";
 
 // ---------- Emplacements ----------
 
-/// `%LOCALAPPDATA%\Explorateur\synchro` (ExplorateurTest en mode test).
+/// `%LOCALAPPDATA%\Files\synchro` (FilesTest en mode test).
 pub fn dir() -> PathBuf {
-    dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join(crate::app::app_name()).join("synchro")
+    socle::paths::cache_dir(crate::app::app_name()).join("synchro")
 }
 pub fn exe_in(dir: &Path) -> PathBuf {
     dir.join("syncthing.exe")

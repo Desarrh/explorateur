@@ -382,7 +382,7 @@ impl App {
                 let tile = Rect::from_min_size(pos2(head.left() + 8.0, head.top()), vec2(30.0, 30.0));
                 let tex = logo_texture(ui.ctx(), (tile.width() * ui.ctx().pixels_per_point()).round() as u32);
                 ui.painter().image(tex.id(), tile, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-                ui.painter().text(pos2(tile.right() + 10.0, tile.center().y), egui::Align2::LEFT_CENTER, "Explorateur", FontId::new(16.0, socle::theme::bold()), p.text);
+                ui.painter().text(pos2(tile.right() + 10.0, tile.center().y), egui::Align2::LEFT_CENTER, "Files", FontId::new(16.0, socle::theme::bold()), p.text);
                 ui.add_space(11.0);
                 // Bureau / Dev : la vue, tout en haut
                 if let Some(dev) = self.bureau_dev(ui) {

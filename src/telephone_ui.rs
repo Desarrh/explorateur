@@ -82,7 +82,7 @@ impl App {
                             ui.label(RichText::new(tr!("Expire dans {n} min", n = reste)).color(p.muted).size(12.0));
                         });
                         ui.label(
-                            RichText::new(tr!("La première fois, Windows demande d’autoriser l’Explorateur sur le réseau : accepte pour les réseaux privés, sinon le téléphone ne pourra pas se connecter. Rien ne passe par Internet."))
+                            RichText::new(tr!("La première fois, Windows demande d’autoriser Files sur le réseau : accepte pour les réseaux privés, sinon le téléphone ne pourra pas se connecter. Rien ne passe par Internet."))
                                 .color(p.muted)
                                 .size(11.5),
                         );

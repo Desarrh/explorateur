@@ -241,7 +241,7 @@ impl ApplicationHandler<UserEvent> for Runner {
         }
         let (w, h) = self.settings.as_ref().and_then(|s| s.window).unwrap_or((1280.0, 800.0));
         let attrs = Window::default_attributes()
-            .with_title("Explorateur")
+            .with_title("Files")
             .with_inner_size(LogicalSize::new(w.max(760.0), h.max(480.0)))
             .with_min_inner_size(LogicalSize::new(760.0, 480.0))
             .with_window_icon(window_icon());
@@ -361,7 +361,7 @@ fn window_icon() -> Option<winit::window::Icon> {
 }
 
 fn main() {
-    // Journal de plantage (%APPDATA%\Explorateur\crash.log) et nettoyage d'une mise à jour.
+    // Journal de plantage (%APPDATA%\Files\crash.log) et nettoyage d'une mise à jour.
     if socle::testmode::enabled() {
         socle::testmode::low_priority();
     }

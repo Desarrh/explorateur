@@ -92,7 +92,7 @@ impl App {
     /// Active ou coupe la synchro automatique.
     pub fn set_sync(&mut self, on: bool) {
         if on && crate::winx::virtualized() {
-            self.toast(tr!("Explorateur a été lancé depuis une autre app (conteneur) : relance-le depuis le menu Démarrer pour activer la synchro"), true);
+            self.toast(tr!("Files a été lancé depuis une autre app (conteneur) : relance-le depuis le menu Démarrer pour activer la synchro"), true);
             self.s.sync = false;
             return;
         }

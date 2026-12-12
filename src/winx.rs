@@ -290,7 +290,7 @@ pub mod default_explorer {
             if let Some(old) = get(&shell).filter(|v| !v.is_empty() && v != VERB) {
                 ok &= set(&verb, Some(OLD_DEFAULT), &old);
             }
-            ok &= set(&verb, None, socle::tr!("Ouvrir dans Explorateur"));
+            ok &= set(&verb, None, socle::tr!("Ouvrir dans Files"));
             ok &= set(&format!(r"{verb}\command"), None, &command(exe, class));
             ok &= set(&shell, None, VERB);
             // Verbes « open » et « explore » demandés explicitement par une appli (ShellExecute) :
@@ -309,7 +309,7 @@ pub mod default_explorer {
         }
         let win_e = format!(r"{base}\{WIN_E}");
         let mine = format!("\"{exe}\"");
-        if let Some(old) = get(&win_e).filter(|v| !v.is_empty() && !v.contains("Explorateur.exe") && v != &mine) {
+        if let Some(old) = get(&win_e).filter(|v| !v.is_empty() && !notre_commande(v, exe) && v != &mine) {
             ok &= set(&format!(r"{base}\Directory\shell\{VERB}"), Some(OLD_WIN_E), &old);
         }
         ok &= set(&win_e, None, &mine);
@@ -386,6 +386,47 @@ pub mod default_explorer {
             return false;
         }
         enable().is_ok()
+    }
+
+    /// Commande qui lance cet explorateur : `Explorateur.exe` (ancien nom), ou `Files.exe` rangé
+    /// dans le même dossier que `exe` (un autre « Files.exe » n'est pas le nôtre).
+    pub fn notre_commande(cmd: &str, exe: &str) -> bool {
+        let cible = cmd.trim().trim_start_matches('"').split('"').next().unwrap_or("").trim();
+        let cible = std::path::Path::new(cible);
+        let dossier = |p: &std::path::Path| p.parent().map(|d| d.to_string_lossy().to_lowercase());
+        match cible.file_name().map(|f| f.to_string_lossy().to_lowercase()) {
+            Some(f) if f == "explorateur.exe" => true,
+            Some(f) if f == "files.exe" => dossier(cible) == dossier(std::path::Path::new(exe)),
+            _ => false,
+        }
+    }
+
+    /// Valeur « Exécuter » qui lance un ancien `Explorateur.exe` rangé à côté de `exe` : la
+    /// commande avec `exe` à sa place (mêmes arguments), sinon `None`.
+    pub fn run_renomme(cmd: &str, exe: &str) -> Option<String> {
+        let cible = cmd.trim().strip_prefix('"')?.split('"').next()?;
+        let p = std::path::Path::new(cible);
+        let ancien = p.file_name()?.to_string_lossy().eq_ignore_ascii_case("Explorateur.exe");
+        let meme = p.parent()?.as_os_str().eq_ignore_ascii_case(std::path::Path::new(exe).parent()?.as_os_str());
+        (ancien && meme && !cible.eq_ignore_ascii_case(exe)).then(|| cmd.replacen(cible, exe, 1))
+    }
+
+    /// Renommage : « Explorateur synchro » / « Explorateur partage » (noms gardés) repointées vers
+    /// l'exe en cours s'ils lançaient l'ancien. Rien de créé ; rien depuis un conteneur d'app.
+    pub fn renommer_run() {
+        let Ok(exe) = std::env::current_exe() else { return };
+        let exe = exe.to_string_lossy().into_owned();
+        let key = crate::synchro::RUN_KEY;
+        let a_faire: Vec<(&str, String)> = ["Explorateur synchro", "Explorateur partage"]
+            .into_iter()
+            .filter_map(|n| get_value(key, Some(n)).and_then(|v| run_renomme(&v, &exe)).map(|v| (n, v)))
+            .collect();
+        if a_faire.is_empty() || is_dev_build(std::path::Path::new(&exe)) || super::virtualized() {
+            return;
+        }
+        for (n, v) in a_faire {
+            set(key, Some(n), &v);
+        }
     }
 
     fn notify_shell() {
