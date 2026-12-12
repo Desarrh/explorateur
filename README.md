@@ -4,6 +4,8 @@
 
 <p align="center"><a href="https://github.com/Desarrh/explorateur/releases/latest/download/Explorateur.exe"><b>⬇ Télécharger Explorateur.exe / Download</b></a></p>
 
+<p align="center">Part of <a href="https://github.com/Desarrh/copper">Copper</a>, a set of small Windows apps · <a href="https://github.com/Desarrh/copper/blob/main/docs/explorateur.md">Files page with screenshots</a></p>
+
 <p align="center">A fast, lightweight file explorer for Windows, written in Rust.<br>
 Built for working alongside AI coding agents: files that change on disk show up <b>live</b>, without reloading the view.</p>
 
