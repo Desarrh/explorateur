@@ -159,6 +159,15 @@ All numbers measured on the author's machine (Windows 11, NVMe SSD, 5120×1440 d
   data, use folder sync. Details: [docs/PARTAGE-FAISABILITE.md](docs/PARTAGE-FAISABILITE.md) (French).
 - Android phones join the folder sync by scanning a QR code with Syncthing-Fork (*Devices and access…* window).
 
+**Phone transfer over Wi-Fi** (right-click → *Send to phone…*; right-click an empty spot → *Receive from phone…*)
+- A QR code to scan with the phone's camera: the phone downloads the chosen files (a folder comes as a zip made on
+  the fly), or sends photos and files to the open folder from a simple web page. No app, no account, no Internet,
+  cloud or relay: a small server on this PC's local address only.
+- The link holds a random 256-bit token, lasts 15 minutes and stops when the window closes. Only the chosen items
+  are served (by number, never by path); received names are cleaned and never overwrite a file.
+- The first time, Windows asks to allow Explorateur on the network: allow it for private networks. Plain HTTP on the
+  home network: avoid it on public Wi-Fi.
+
 **Vault** (sidebar → *Vault*, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>)
 - Private notes (passwords, personal info) and a few files in one encrypted file (`Documents\Coffre.coffre`), easy
   to back up. XChaCha20-Poly1305 with a random master key, wrapped by your password (Argon2id) and, if you turn it

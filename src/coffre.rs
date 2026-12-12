@@ -143,11 +143,14 @@ fn envelopper(cle: &[u8; CLE], mdp: &str, kdf: Kdf) -> Result<([u8; SEL], [u8; N
 /// vide, `.`, `..` ni nom réservé (`CON`, `NUL`, `COM1`…, même avec une extension).
 pub fn nom_sur(nom: &str) -> String {
     let dernier = nom.rsplit(['\\', '/']).next().unwrap_or("");
-    let propre: String = dernier.chars().filter(|c| !c.is_control() && !matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*')).collect();
+    // (aussi les caractères de mise en forme invisibles : un « inverseur de sens » U+202E ferait
+    // passer « photo\u{202E}gpj.exe » pour « photoexe.jpg »)
+    let invisible = |c: char| matches!(c, '\u{AD}' | '\u{61C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}');
+    let propre: String = dernier.chars().filter(|&c| !c.is_control() && !invisible(c) && !matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*')).collect();
     let propre = propre.trim().trim_end_matches(['.', ' ']).to_string();
     let base = propre.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
     let reserve = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
-        || (base.len() == 4 && (base.starts_with("COM") || base.starts_with("LPT")) && base.as_bytes()[3].is_ascii_digit());
+        || ((base.starts_with("COM") || base.starts_with("LPT")) && base.chars().count() == 4 && base.chars().nth(3).is_some_and(|c| c.is_ascii_digit() || matches!(c, '¹' | '²' | '³')));
     if propre.is_empty() || propre == "." || propre == ".." || reserve {
         tr!("fichier").to_string()
     } else {
@@ -914,6 +917,10 @@ mod tests {
             ("COM1.log", "fichier"),
             ("lpt9", "fichier"),
             ("COM10.txt", "COM10.txt"),
+            ("com¹.txt", "fichier"),
+            ("LPT³", "fichier"),
+            ("photo\u{202E}gpj.exe", "photogpj.exe"),
+            ("a\u{200B}b\u{FEFF}.txt", "ab.txt"),
             ("console.txt", "console.txt"),
             ("photo de vacances.jpg", "photo de vacances.jpg"),
         ] {
